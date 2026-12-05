@@ -50,6 +50,7 @@ body:not(.playing) #pauseBtn { display: none; }
   background: var(--acc); color: #160a03; font: 900 5.6cqw/1 inherit; letter-spacing: .1em;
   box-shadow: 0 1cqh 4cqh color-mix(in srgb, var(--acc) 45%, transparent); transition: transform .12s; }
 .primary:active { transform: scale(.97); }
+.primary:disabled { opacity: .55; cursor: wait; }
 .ghost { margin-top: 1.6cqh; width: 100%; padding: 1.8cqh 0; border-radius: 99px; cursor: pointer;
   background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); font: 700 4.2cqw/1 inherit; }
 .best { margin: 2.4cqh 0 0; color: var(--dim); font-size: 3.6cqw; }
@@ -86,7 +87,7 @@ body:not(.playing) #pauseBtn { display: none; }
   kbd { display: inline-block; min-width: 5cqw; padding: 0 1.2cqw; border: 1px solid rgba(255,255,255,.3); border-radius: 1cqw; font: 700 3cqw/1.6 inherit; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 </head>
 <body>
@@ -107,7 +108,7 @@ body:not(.playing) #pauseBtn { display: none; }
         <li><span class="ic">💀</span><span>打身体 4 枪，<b>爆头 1 枪</b>；连杀分数翻倍<small>4 body shots or 1 headshot. Chain kills for a multiplier.</small></span></li>
       </ul>
       <p class="keys" id="keysHint">桌面：鼠标瞄准 · 左键开火 · 右键开镜 · <kbd>R</kbd> 换弹 · <kbd>Esc</kbd> 暂停</p>
-      <button class="primary" id="startBtn">开始 START</button>
+      <button class="primary" id="startBtn" disabled>加载中… LOADING</button>
       <p class="best">最高分 BEST <b id="bestMenu">0</b></p>
     </div>
   </div>
@@ -143,10 +144,10 @@ body:not(.playing) #pauseBtn { display: none; }
 //   1. 外壳     画质、最高分、浮层、暂停 / 静音按钮
 //   2. 常量     视角、弹匣、射速、伤害倍率、弹道路线 PATTERN
 //   3. 音效     全部用 WebAudio 现场合成：枪声 = 咔（机械）+ 砰（低频）+ 回响
-//   4. 贴图     地板、墙、靶纸、弹孔、枪口火光都用 canvas 画出来
+//   4. 贴图和模型 靶纸、弹孔、火光用 canvas 画；墙地贴图、天空、士兵、AK、木箱油桶是 CC0 素材（assets/）
 //   5. 粒子     火花、灰尘
-//   6. 靶人     Dummy：分部位碰撞盒 + 受击弹簧 + 倒地
-//   7. 靶场     Range：3D 场景、枪、射线判定、弹孔、弹壳、弹光、HUD
+//   6. 靶人     Dummy：士兵模型 + 分部位碰撞盒 + 受击弹簧 + 倒地
+//   7. 靶场     Range：沙色院落场景、第一人称枪、射线判定、弹孔、弹壳、弹光、HUD
 //   8. 游戏规则 难度表 LEVELS、开火、后坐力、换弹、得分、计时
 //   9. 画面叠加 分数、倒计时、击杀飘字、关卡横幅
 //  10. 输入和主循环
@@ -156,6 +157,9 @@ body:not(.playing) #pauseBtn { display: none; }
 // 2D 叠加层用 1080×1920 的“逻辑像素”，实际分辨率由 quality() 决定。
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // ═════════════════════════ 1. 外壳 ═════════════════════════
 
@@ -231,6 +235,7 @@ const FONT = '-apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
 const EYE = new THREE.Vector3(0, 1.6, 0);    // 眼睛 = 射线起点 = 屏幕中心
 const WALL_Z = -12;                          // 靶场尽头的墙
 const CHEST_Y = 1.22;                        // 开局默认瞄准的高度
+const HEAD_Y = 1.66;                         // 士兵模型缩放后，头的中心在这个高度
 const FIRE_DT = 0.1;                         // 射速：每 0.1 秒一发
 const MAG = 30;                              // 弹匣容量
 const BASE_DMG = 25;                         // 身体一枪的伤害（靶人 100 血）
@@ -406,7 +411,7 @@ const Sound = {
   },
 };
 
-// ═════════════════════════ 4. 程序化贴图 ═════════════════════════
+// ═════════════════════════ 4. 贴图和模型 ═════════════════════════
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -427,45 +432,6 @@ function speckle(g, w, h, n, alpha) {
     g.fillStyle = Math.random() < 0.5 ? `rgba(0,0,0,${alpha})` : `rgba(255,255,255,${alpha * 0.6})`;
     g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
   }
-}
-
-/** 水泥地 + 方格缝。 */
-function floorTexture() {
-  const c = makeCanvas(1024, 1024), g = c.getContext('2d');
-  g.fillStyle = '#2a2e36';
-  g.fillRect(0, 0, 1024, 1024);
-  speckle(g, 1024, 1024, 60000, 0.08);
-  g.strokeStyle = 'rgba(0,0,0,.35)';
-  g.lineWidth = 3;
-  for (let i = 0; i <= 4; i++) {
-    g.beginPath(); g.moveTo(i * 256, 0); g.lineTo(i * 256, 1024); g.stroke();
-    g.beginPath(); g.moveTo(0, i * 256); g.lineTo(1024, i * 256); g.stroke();
-  }
-  const t = toTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(3, 8);
-  t.anisotropy = 8;
-  return t;
-}
-
-/** 砖墙：每行错开半块。 */
-function wallTexture() {
-  const c = makeCanvas(1024, 512), g = c.getContext('2d');
-  g.fillStyle = '#3a3f4a';
-  g.fillRect(0, 0, 1024, 512);
-  speckle(g, 1024, 512, 40000, 0.07);
-  g.strokeStyle = 'rgba(0,0,0,.4)';
-  g.lineWidth = 4;
-  for (let y = 0; y <= 512; y += 128) {
-    g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke();
-    for (let x = (y / 128) % 2 ? 128 : 0; x <= 1024; x += 256) {
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 128); g.stroke();
-    }
-  }
-  const t = toTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(2, 2);
-  return t;
 }
 
 /** 墙上的环形靶纸。 */
@@ -564,10 +530,236 @@ function floorLabel(text) {
   return toTexture(c);
 }
 
+/** 沙漠迷彩：士兵的衣服和第一人称的袖子。用固定种子，每次画出来都一样。 */
+function camoTexture() {
+  const c = makeCanvas(512, 512), g = c.getContext('2d');
+  const r = rng(11);
+  g.fillStyle = '#a38d68';
+  g.fillRect(0, 0, 512, 512);
+  for (const [color, count, size] of [['#86704f', 70, 40], ['#bfaa84', 60, 30], ['#5d4f37', 45, 22]]) {
+    g.fillStyle = color;
+    for (let i = 0; i < count; i++) {
+      const x = r() * 512, y = r() * 512;
+      g.beginPath();
+      for (let k = 0; k < 7; k++) {          // 不规则的七边形色块
+        const a = k / 7 * Math.PI * 2, rr = size * (0.5 + r());
+        g.lineTo(x + Math.cos(a) * rr * 1.4, y + Math.sin(a) * rr);
+      }
+      g.fill();
+    }
+  }
+  speckle(g, 512, 512, 9000, 0.06);
+  const t = toTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(0.38, 0.38);
+  return t;
+}
+
 const TEX = {
-  floor: floorTexture(), wall: wallTexture(), target: targetTexture(),
-  hole: holeTexture(), flash: flashTexture(), dot: dotTexture(),
+  target: targetTexture(), hole: holeTexture(), flash: flashTexture(), dot: dotTexture(),
 };
+
+// ─── 外部素材（全部 CC0：Poly Haven / OpenGameArt，见 README）───
+
+const ASSET_URLS = {
+  soldier: 'assets/models/soldier.glb',
+  ak: 'assets/models/ak47.glb',
+  crate: 'assets/models/wooden_crate_01/wooden_crate_01.gltf',
+  militaryCrate: 'assets/models/old_military_crate/old_military_crate.gltf',
+  barrel: 'assets/models/Barrel_01/Barrel_01.gltf',
+  jerrycan: 'assets/models/metal_jerrycan/metal_jerrycan.gltf',
+};
+const PBR_SETS = ['beige_wall_001', 'sandstone_blocks_05', 'sandstone_cracks'];   // 每套有 diff / nor / arm 三张图
+
+/** 并行加载全部模型、贴图和天空，返回 { tex, models, sky, soldier }。 */
+async function loadAssets() {
+  const tex = {}, models = {};
+  const texLoader = new THREE.TextureLoader(), gltfLoader = new GLTFLoader();
+  const texJobs = PBR_SETS.flatMap(name => ['diff', 'nor', 'arm'].map(async kind => {
+    const t = await texLoader.loadAsync(`assets/tex/${name}_${kind}.jpg`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    if (kind === 'diff') t.colorSpace = THREE.SRGBColorSpace;   // 只有颜色图是 sRGB，法线 / 粗糙度是线性数据
+    tex[`${name}_${kind}`] = t;
+  }));
+  const modelJobs = Object.entries(ASSET_URLS).map(async ([key, url]) => {
+    models[key] = (await gltfLoader.loadAsync(url)).scene;
+  });
+  let sky;
+  const skyJob = new RGBELoader().loadAsync('assets/sky.hdr').then(t => {
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    sky = t;
+  });
+  await Promise.all([...texJobs, ...modelJobs, skyJob]);
+  return { tex, models, sky, soldier: prepSoldier(models.soldier, models.ak) };
+}
+
+/**
+ * 一套 PBR 材质：颜色 + 法线 + ARM（AO / 粗糙度 / 金属度打包在一张图里）。
+ * repeatX / repeatY 是贴图平铺次数，normal 调凹凸强度。
+ */
+function pbrMat(name, repeatX, repeatY, { normal = 1 } = {}) {
+  const tile = kind => {
+    const t = ASSETS.tex[`${name}_${kind}`].clone();
+    t.repeat.set(repeatX, repeatY);
+    t.needsUpdate = true;
+    return t;
+  };
+  const arm = tile('arm');
+  return new THREE.MeshStandardMaterial({
+    map: tile('diff'), normalMap: tile('nor'), roughnessMap: arm, aoMap: arm, metalness: 0,
+    normalScale: new THREE.Vector2(normal, normal), envMapIntensity: 0.6,
+  });
+}
+
+/** 第一人称持枪参数（枪的坐标系里 -z 朝前）。数值是对着画面一点点调出来的。 */
+const GUN = {
+  yaw: 0.17, pitch: 0.15, roll: -0.08,  // 腰射时枪身略微斜着
+  hip: [0.14, -0.2, -0.42],             // 腰射位置（右下）
+  ads: [0, -0.045, -0.5],               // 开镜位置（正中）
+  muzzle: [0, -0.008, -0.475],          // 枪口
+  arms: [                               // 两只手：[手的位置, 肘的位置, 拳头的缩放]
+    [[0.004, -0.11, 0.17], [0.16, -0.3, 0.36], [0.038, 0.05, 0.045]],
+    [[-0.01, -0.05, -0.2], [-0.2, -0.27, 0.02], [0.04, 0.042, 0.055]],
+  ],
+};
+
+/** 士兵的持枪姿势：[骨骼名, 世界坐标里的旋转轴, 角度]，以及 AK 挂在胸口的位置。 */
+const SOLDIER_POSE = {
+  bones: [
+    ['BrazoL', [0, 0, 1], 62], ['BrazoL', [0, 1, 0], -55], ['AntebrazoL', [0, 1, 0], -70],
+    ['BrazoR', [0, 0, 1], -68], ['BrazoR', [0, 1, 0], 40], ['AntebrazoR', [0, 1, 0], 95], ['AntebrazoR', [1, 0, 0], -20],
+  ],
+  akDir: [-1, -0.5, 0.55], akUp: [0, 1, 0.25], akPos: [0.9, 0.75, 4.7], akScale: 11.1,
+  footOffset: -0.25,
+};
+
+/**
+ * 把原始士兵模型整理成能直接用的靶人：
+ *   1. 上色：身体用迷彩，头部的面单独分出来用肤色；装具用橄榄绿 / 狼棕
+ *   2. 摆持枪姿势，把 AK 挂到胸口骨骼上
+ *   3. 加一顶头盔（爆头击杀时会飞出去）
+ *   4. 缩放到脚底在地面、头中心在 HEAD_Y
+ * 返回 { wrap 模型, info 碰撞盒要用的尺寸和关节位置 }。
+ */
+function prepSoldier(root, akSource) {
+  const V = THREE.Vector3;
+  const mat = (color, roughness = 0.85) => new THREE.MeshStandardMaterial({ color, roughness, envMapIntensity: 0.5 });
+  const camo = new THREE.MeshStandardMaterial({ map: camoTexture(), roughness: 0.92, envMapIntensity: 0.5 });
+  const olive = mat(0x535a3a), coyote = mat(0x8e7853), dark = mat(0x2b2b27, 0.7), glove = mat(0x2a2722, 0.8), skin = mat(0xb98466, 0.6);
+
+  const bones = {};
+  root.traverse(o => { if (o.isBone) bones[o.name] = o; });
+  const body = root.getObjectByName('Soldado');
+  const geo = body.geometry;
+
+  // 1. 按“主要受头骨影响”把三角形分成两组：0 = 身体（迷彩），1 = 头（皮肤）
+  const headBone = body.skeleton.bones.findIndex(b => b.name === 'Cabeza');
+  const skinIndex = geo.attributes.skinIndex, skinWeight = geo.attributes.skinWeight, index = geo.index;
+  const headWeight = v => {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (skinIndex.getComponent(v, k) === headBone) w += skinWeight.getComponent(v, k);
+    return w;
+  };
+  const bodyTris = [], headTris = [];
+  for (let f = 0; f < index.count; f += 3) {
+    const tri = [index.getX(f), index.getX(f + 1), index.getX(f + 2)];
+    const onHead = tri.filter(v => headWeight(v) > 0.5).length >= 2;
+    (onHead ? headTris : bodyTris).push(...tri);
+  }
+  geo.setIndex([...bodyTris, ...headTris]);
+  geo.clearGroups();
+  geo.addGroup(0, bodyTris.length, 0);
+  geo.addGroup(bodyTris.length, headTris.length, 1);
+  body.material = [camo, skin];
+  const partColors = {
+    Mano001: glove, Plane001: olive, Cinturon: dark, Plane015: olive, Sphere001: coyote, Sphere002: coyote,
+    Soldado008: dark, Soldado005: dark, Soldado007: dark, Sphere: dark, Circle: dark, Granada3C: olive,
+    Granada3C001: olive, Sphere003: olive, Plane002: dark, Soldado006: dark, Soldado004: dark,
+    Soldado001: olive, Soldado002: olive, Cube001: coyote, Cube002: coyote, Plane005: coyote,
+  };
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    if (partColors[o.name]) o.material = partColors[o.name];
+    o.castShadow = true;
+    o.frustumCulled = false;   // 蒙皮模型的包围盒不准，关掉剔除免得被误切
+  });
+
+  // 2. 持枪姿势：绕世界坐标轴旋转骨骼
+  root.updateMatrixWorld(true);
+  const rotateWorld = (name, axis, deg) => {
+    const bone = bones[name];
+    bone.updateWorldMatrix(true, false);
+    const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    const worldQ = bone.getWorldQuaternion(new THREE.Quaternion());
+    const delta = new THREE.Quaternion().setFromAxisAngle(new V(...axis).normalize(), deg * DEG);
+    bone.quaternion.copy(parentQ.invert().multiply(delta).multiply(worldQ));
+    bone.updateMatrixWorld(true);
+  };
+  const P = SOLDIER_POSE;
+  for (const [name, axis, deg] of P.bones) rotateWorld(name, axis, deg);
+
+  const ak = akSource.clone(true);
+  const z = new V(...P.akDir).normalize().negate();
+  let y = new V(...P.akUp).normalize();
+  const x = new V().crossVectors(y, z).normalize();
+  y = new V().crossVectors(z, x);
+  ak.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  ak.scale.setScalar(P.akScale);
+  ak.position.set(...P.akPos);
+  root.add(ak);
+  root.updateMatrixWorld(true);
+  ak.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.material = o.material.clone();
+    o.material.envMapIntensity = 0.7;
+  });
+  bones.Pecho.attach(ak);   // 挂到胸口骨骼上，身体晃的时候枪跟着动
+
+  // 3. 头盔：先量出头的包围盒，再罩一个半球上去（替换原模型的帽子面片）
+  root.updateMatrixWorld(true);
+  const headBox = new THREE.Box3(), p = new V();
+  for (let i = 0; i < geo.attributes.position.count; i++) {
+    if (headWeight(i) < 0.5) continue;
+    body.getVertexPosition(i, p);
+    body.localToWorld(p);
+    headBox.expandByPoint(p);
+  }
+  const headSize = headBox.getSize(new V()), headCenter = headBox.getCenter(new V());
+  const helmetR = headSize.x / 2 * 1.2;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(helmetR, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), mat(0x585d3d, 0.75));
+  helmet.scale.set(1, 0.95, 1.12);
+  helmet.position.set(headCenter.x, headCenter.y + headSize.y * 0.1, headCenter.z - headSize.z * 0.05);
+  helmet.castShadow = true;
+  helmet.name = 'helmet';
+  root.add(helmet);
+  root.updateMatrixWorld(true);
+  bones.Cabeza.attach(helmet);
+  root.getObjectByName('Plane002').visible = false;
+
+  // 4. 缩放：脚底 → y = 0，头中心 → HEAD_Y
+  const footY = bones.PuntaDedoPieL.getWorldPosition(new V()).y + P.footOffset;
+  const scale = HEAD_Y / (headCenter.y - footY);
+  const wrap = new THREE.Group(), fit = new THREE.Group();
+  wrap.add(fit);
+  fit.add(root);
+  root.position.set(-headCenter.x, -footY, -headCenter.z);
+  fit.scale.setScalar(scale);
+  wrap.updateMatrixWorld(true);
+
+  const jointPos = name => wrap.worldToLocal(bones[name].getWorldPosition(new V()));
+  const info = {
+    headR: helmetR * scale,
+    arms: [['BrazoL', 'AntebrazoL', 'HuesoMunecaL'], ['BrazoR', 'AntebrazoR', 'HuesoMunecaR']].map(chain => chain.map(jointPos)),
+    chest: jointPos('Pecho'),
+    pelvis: jointPos('Pelvis'),
+  };
+  return { wrap, info };
+}
+
+// 素材加载完才往下走（菜单在 HTML 里，已经先显示出来了）
+const ASSETS = await loadAssets();
 
 // ═════════════════════════ 5. 粒子 ═════════════════════════
 //
@@ -661,30 +853,18 @@ class Particles {
 
 // ═════════════════════════ 6. 靶人 ═════════════════════════
 //
-// 外观是一堆简单几何体；射线判定用的是另外一套看不见的碰撞盒（略大一点，头部大 15%），
-// 每个碰撞盒的 userData.zone 记着它是哪个部位。
+// 看得见的是士兵模型；射线判定用的是另一套看不见的碰撞盒（略大一点，头部大 15%），
+// 每个碰撞盒的 userData.zone 记着它是哪个部位。碰撞盒和模型骨骼一起晃、一起倒。
 
 const HITBOX_MAT = new THREE.MeshBasicMaterial({ visible: false });
+const tmpQ = new THREE.Quaternion();
 
 class Dummy {
   constructor() {
-    const mat = (color, o = {}) => new THREE.MeshStandardMaterial({
-      color, roughness: o.r ?? 0.5, metalness: o.m ?? 0.35, emissive: o.e ?? 0x000000, emissiveIntensity: o.ei ?? 1,
-    });
-    this.mBody = mat(0x68708a);
-    const mDark = mat(0x23272f, { r: 0.75 });
-    const mAcc = mat(0xff5a36, { e: 0x601505 });
-    const mVisor = mat(0x0c0f14, { e: 0x4fd2ff, ei: 2.4, r: 0.2 });
+    const info = ASSETS.soldier.info;
     this.hitboxes = [];
+    this.mats = [];            // 模型的全部材质，受击白闪时一起变亮
 
-    // 加一个看得见的零件
-    const part = (geo, m, parent, x = 0, y = 0, z = 0) => {
-      const o = new THREE.Mesh(geo, m);
-      o.position.set(x, y, z);
-      o.castShadow = true;
-      parent.add(o);
-      return o;
-    };
     // 加一个看不见的碰撞盒
     const hitbox = (geo, zone, parent, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(geo, HITBOX_MAT);
@@ -693,54 +873,86 @@ class Dummy {
       o.userData.zone = zone;
       parent.add(o);
       this.hitboxes.push(o);
+      return o;
     };
 
-    // 层级：root（位置）→ pivot（倒地时绕脚转）→ legs / torso → head / arms
+    // 层级：root（位置）→ pivot（倒地时绕脚转）→ 模型 + 碰撞盒（legs / torso → head / arms）
     const root = this.root = new THREE.Group();
-    part(new THREE.CylinderGeometry(0.34, 0.38, 0.05, 28), mDark, root, 0, 0.025, 0).receiveShadow = true;   // 底座
     const pivot = this.pivot = new THREE.Group();
     root.add(pivot);
 
+    // 模型：每个靶人一份独立的骨骼和材质
+    const model = this.model = SkeletonUtils.clone(ASSETS.soldier.wrap);
+    pivot.add(model);
+    this.bones = {};
+    model.traverse(o => {
+      if (o.isBone) this.bones[o.name] = o;
+      if (!o.isMesh) return;
+      o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+      this.mats.push(...[o.material].flat());
+    });
+    model.updateMatrixWorld(true);
+    // 会动的关节：记下静止姿势，以及“世界坐标里的某根轴”换算到骨骼自己坐标系里是哪根轴
+    const joint = (name, worldAxis) => {
+      const bone = this.bones[name];
+      const inv = bone.getWorldQuaternion(new THREE.Quaternion()).invert();
+      return { bone, rest: bone.quaternion.clone(), axis: new THREE.Vector3(...worldAxis).applyQuaternion(inv).normalize() };
+    };
+    this.joints = {
+      chest: joint('Costillas', [1, 0, 0]), twist: joint('Abdomen', [0, 1, 0]), head: joint('Cabeza', [1, 0, 0]),
+      armL: joint('BrazoL', [1, 0, 0]), armR: joint('BrazoR', [1, 0, 0]),
+      legL: joint('MusloL', [1, 0, 0]), legR: joint('MusloR', [1, 0, 0]),
+    };
+
+    // 碰撞盒（位置量自模型的骨盆、胸口、肩肘腕）
+    const pz = info.pelvis.z;
     this.legs = [-1, 1].map(side => {
       const g = new THREE.Group();
-      g.position.set(side * 0.1, 0.9, 0);
+      g.position.set(side * 0.1, 0.9, pz);
       pivot.add(g);
-      part(new THREE.CapsuleGeometry(0.075, 0.7, 6, 14), this.mBody, g, 0, -0.45, 0);
-      part(new THREE.BoxGeometry(0.15, 0.05, 0.05), mAcc, g, 0, -0.32, 0.07);
       hitbox(new THREE.CapsuleGeometry(0.095, 0.72, 2, 8), 'leg', g, 0, -0.45, 0);
       return g;
     });
 
     const torso = this.torso = new THREE.Group();
-    torso.position.set(0, 0.9, 0);
+    torso.position.set(0, 0.9, pz);
     pivot.add(torso);
-    part(new THREE.CapsuleGeometry(0.18, 0.3, 8, 18), this.mBody, torso, 0, 0.32, 0).scale.set(1.1, 1, 0.8);
-    part(new THREE.BoxGeometry(0.3, 0.2, 0.06), mDark, torso, 0, 0.4, 0.13);
-    part(new THREE.BoxGeometry(0.26, 0.035, 0.02), mAcc, torso, 0, 0.32, 0.165);
-    part(new THREE.CylinderGeometry(0.17, 0.15, 0.1, 18), mDark, torso, 0, 0.02, 0);
-    hitbox(new THREE.CapsuleGeometry(0.21, 0.32, 2, 10), 'body', torso, 0, 0.32, 0);
+    hitbox(new THREE.CapsuleGeometry(0.21, 0.32, 2, 10), 'body', torso, 0, 0.32, (info.chest.z - pz) * 0.5);
 
     const head = this.head = new THREE.Group();
-    head.position.set(0, 0.66, 0);
+    head.position.set(0, 0.66, -pz);
     torso.add(head);
-    part(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 12), mDark, head, 0, 0, 0);       // 脖子
-    part(new THREE.SphereGeometry(0.12, 28, 20), this.mBody, head, 0, 0.1, 0);
-    part(new THREE.BoxGeometry(0.17, 0.045, 0.07), mVisor, head, 0, 0.115, 0.085);      // 发光面罩
-    part(new THREE.BoxGeometry(0.02, 0.06, 0.02), mAcc, head, 0, 0.22, 0);              // 天线
-    hitbox(new THREE.SphereGeometry(0.12 * 1.15, 14, 10), 'head', head, 0, 0.1, 0);    // 比头大 15%
+    hitbox(new THREE.SphereGeometry(info.headR * 1.15, 14, 10), 'head', head, 0, 0.1, 0);   // 比头盔大 15%
 
-    this.arms = [-1, 1].map(side => {
+    // 手臂：肩 → 肘 → 腕，两节胶囊
+    this.arms = info.arms.map(points => {
       const g = new THREE.Group();
-      g.position.set(side * 0.27, 0.55, 0);
       torso.add(g);
-      part(new THREE.SphereGeometry(0.075, 14, 10), mDark, g, 0, 0, 0);
-      part(new THREE.CapsuleGeometry(0.055, 0.48, 6, 12), this.mBody, g, 0, -0.3, 0);
-      hitbox(new THREE.CapsuleGeometry(0.072, 0.5, 2, 8), 'arm', g, 0, -0.3, 0);
-      g.rotation.z = side * 0.12;
+      const local = points.map(p => p.clone().sub(torso.position));
+      for (let i = 0; i < 2; i++) {
+        const a = local[i], d = local[i + 1].clone().sub(a), r = 0.068;
+        const h = hitbox(new THREE.CapsuleGeometry(r, Math.max(0.02, d.length() - r), 2, 8), 'arm', g);
+        h.position.copy(a).addScaledVector(d, 0.5);
+        h.quaternion.setFromUnitVectors(UP, d.normalize());
+      }
       return g;
     });
 
+    // 头盔：爆头击杀时飞出去，复活时放回原处
+    this.helmet = model.getObjectByName('helmet');
+    this.helmetHome = {
+      parent: this.helmet.parent,
+      position: this.helmet.position.clone(),
+      quaternion: this.helmet.quaternion.clone(),
+    };
+    this.helmetFly = null;
+
     this.reset();
+  }
+
+  /** 关节在静止姿势上绕自己的轴转 angle 弧度。 */
+  setJoint(j, angle) {
+    j.bone.quaternion.copy(j.rest).multiply(tmpQ.setFromAxisAngle(j.axis, angle));
   }
 
   reset() {
@@ -759,7 +971,14 @@ class Dummy {
     this.root.visible = true;
     this.pivot.rotation.set(0, 0, 0);
     this.pivot.position.set(0, 0, 0);
-    this.legs.forEach(l => l.rotation.x = 0);
+    for (const j of Object.values(this.joints)) j.bone.quaternion.copy(j.rest);
+    if (this.helmetFly) {
+      const home = this.helmetHome;
+      home.parent.add(this.helmet);
+      this.helmet.position.copy(home.position);
+      this.helmet.quaternion.copy(home.quaternion);
+      this.helmetFly = null;
+    }
   }
 
   /** 受击：按部位给弹簧一个冲量。dir 是子弹方向，决定往哪边扭。 */
@@ -780,12 +999,19 @@ class Dummy {
     this.flashT = 0.08;
   }
 
-  /** 死亡：像一块板一样往后倒，爆头倒得更快。 */
-  die(zone) {
+  /** 死亡：像一块板一样往后倒，爆头倒得更快，头盔被打飞。 */
+  die(zone, dir) {
     this.alive = false;
     this.state = 'fall';
     this.phi = 0.02;
     this.w = zone === 'head' ? 3.0 : 2.3;
+    if (zone === 'head') this.popHelmet(dir);
+  }
+
+  popHelmet(dir) {
+    if (this.helmetFly || !this.root.parent) return;
+    this.root.parent.attach(this.helmet);   // 脱离骨骼，改挂到场景上，保持当前的世界位置
+    this.helmetFly = { v: new THREE.Vector3(dir.x * 3 + 0.5, 4.8, dir.z * 3), spin: new THREE.Vector3(-14, 5, 4) };
   }
 
   update(dt) {
@@ -793,6 +1019,7 @@ class Dummy {
     spring(this.twist, 110, 10, dt);
     spring(this.headJ, 160, 9, dt);
     spring(this.armF, 90, 8, dt);
+    const J = this.joints;
 
     if (this.state === 'fall' || this.state === 'down') {
       if (this.state === 'fall') {
@@ -812,21 +1039,42 @@ class Dummy {
       const pr = clamp01(this.phi / (Math.PI / 2));
       this.pivot.rotation.x = -this.phi;
       this.pivot.position.y = 0.16 * Math.sin(this.phi);
-      this.arms.forEach((a, i) => {
-        a.rotation.x = 0.25 * pr - 0.6 * Math.sin(this.phi * 2) * (1 - pr);
-        a.rotation.z = (i ? 1 : -1) * (0.12 + 0.7 * pr);
-      });
-      this.legs.forEach((l, i) => l.rotation.x = 0.25 * pr * (i ? 1 : 0.6));
       this.head.rotation.x = -0.55 * pr - this.headJ.p * 0.06;
       this.torso.rotation.set(0, 0, 0);
+      this.setJoint(J.head, -0.55 * pr - this.headJ.p * 0.06);
+      this.setJoint(J.chest, -0.25 * pr);
+      this.setJoint(J.twist, 0);
+      this.setJoint(J.armL, -0.9 * pr + 0.5 * Math.sin(this.phi * 2) * (1 - pr));   // 倒的时候手臂甩一下
+      this.setJoint(J.armR, -0.7 * pr);
+      this.setJoint(J.legL, 0.15 * pr);
+      this.setJoint(J.legR, 0.28 * pr);
     } else {
-      this.torso.rotation.x = -this.flinch.p * 0.06;
-      this.torso.rotation.y = this.twist.p * 0.05;
-      this.head.rotation.x = -this.headJ.p * 0.06;
-      this.arms.forEach((a, i) => {
-        a.rotation.x = -this.armF.p * 0.05;
-        a.rotation.z = (i ? 1 : -1) * 0.12;
-      });
+      const lean = -this.flinch.p * 0.06, twist = this.twist.p * 0.05, nod = -this.headJ.p * 0.06;
+      this.torso.rotation.x = lean;
+      this.torso.rotation.y = twist;
+      this.head.rotation.x = nod;
+      this.setJoint(J.chest, lean);
+      this.setJoint(J.twist, twist);
+      this.setJoint(J.head, nod * 1.3);
+      this.setJoint(J.armL, -this.armF.p * 0.05);
+      this.setJoint(J.armR, -this.armF.p * 0.05);
+    }
+
+    // 飞出去的头盔：抛物线 + 乱转，落地弹一下
+    if (this.helmetFly) {
+      const f = this.helmetFly, h = this.helmet;
+      f.v.y -= 9.8 * dt;
+      h.position.addScaledVector(f.v, dt);
+      h.rotation.x += f.spin.x * dt;
+      h.rotation.y += f.spin.y * dt;
+      h.rotation.z += f.spin.z * dt;
+      if (h.position.y < 0.1) {
+        h.position.y = 0.1;
+        f.v.y *= -0.3;
+        f.v.x *= 0.6;
+        f.v.z *= 0.6;
+        f.spin.multiplyScalar(0.5);
+      }
     }
 
     // 出生：从地里“弹”出来
@@ -839,8 +1087,8 @@ class Dummy {
 
     // 受击白闪。击杀停顿时 dt = 0，所以按真实时间也扣一点，保证闪一下就灭
     this.flashT = Math.max(0, this.flashT - Math.max(dt, app.realDt * 0.5));
-    const f = this.flashT > 0 ? 0.9 : 0;
-    this.mBody.emissive.setRGB(f, f, f);
+    const f = this.flashT > 0 ? 0.55 : 0;
+    for (const m of this.mats) m.emissive.setRGB(f, f * 0.85, f * 0.7);
   }
 }
 
@@ -874,11 +1122,13 @@ function placeSegment(mesh, a, b, r) {
 class Range {
   constructor() {
     const s = this.scene = new THREE.Scene();
-    s.background = new THREE.Color(0x0b0d12);
-    s.fog = new THREE.Fog(0x0b0d12, 14, 30);
-    this.camera = new THREE.PerspectiveCamera(FOV_HIP, W / H, 0.01, 100);
+    s.background = ASSETS.sky;                // HDR 天空既当背景，也当环境反射
+    s.backgroundIntensity = 0.85;
+    s.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(ASSETS.sky).texture;
+    s.fog = new THREE.Fog(0xd6cdb9, 26, 80);
+    this.camera = new THREE.PerspectiveCamera(FOV_HIP, W / H, 0.01, 200);
 
-    this.solids = [];          // 子弹打得到的静态物体（墙、地、靶纸、隔板）
+    this.solids = [];          // 子弹打得到的静态物体（地、墙、靶纸）
     this.buildLights();
     this.buildRoom();
 
@@ -891,6 +1141,12 @@ class Range {
     s.add(this.rig);
     this.gun = this.buildGun();
     this.rig.add(this.gun);
+    // 枪单独放在第 1 层，用固定视野的相机再画一遍（游戏里常说的 viewmodel）：
+    // 开镜时主相机视野变窄，枪却不会跟着被放大变形，也不会插进墙里
+    this.gun.traverse(o => o.layers.set(1));
+    s.traverse(o => { if (o.isLight) o.layers.enableAll(); });
+    this.gunCamera = new THREE.PerspectiveCamera(FOV_HIP, W / H, 0.01, 10);
+    this.gunCamera.layers.set(1);
 
     // 特效
     this.sparks = new Particles(600, 0.05);
@@ -917,69 +1173,92 @@ class Range {
     this.killFeed = null;
   }
 
+  /** 灯光：斜射的太阳（投影）+ 天光。 */
   buildLights() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0xb8c8ff, 0x2a2018, 0.55));
-    const key = new THREE.DirectionalLight(0xfff1e0, 1.6);
-    key.position.set(2.5, 8, 1);
-    key.target.position.set(0, 0, -7);
-    key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
-    Object.assign(key.shadow.camera, { left: -5, right: 5, top: 10, bottom: -10, near: 1, far: 25 });
-    key.shadow.bias = -0.0004;
-    s.add(key, key.target);
-    // 两盏聚光灯：一盏打靶人，一盏打靶纸
-    const spotDummy = new THREE.SpotLight(0xffe2c4, 60, 14, 0.5, 0.55, 2);
-    spotDummy.position.set(0, 5, -5.5);
-    spotDummy.target.position.set(0, 0.9, -7);
-    s.add(spotDummy, spotDummy.target);
-    const spotBoard = new THREE.SpotLight(0xfff4e6, 50, 14, 0.45, 0.6, 2);
-    spotBoard.position.set(0, 5, -9.5);
-    spotBoard.target.position.set(0, 1.5, -12);
-    s.add(spotBoard, spotBoard.target);
+    s.add(new THREE.HemisphereLight(0xdce8ff, 0x9a8062, 0.45));
+    const sun = new THREE.DirectionalLight(0xffe4bc, 3.0);
+    sun.position.set(5, 9, 2.5);
+    sun.target.position.set(0, 0, -6);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 12, bottom: -12, near: 1, far: 32 });
+    sun.shadow.bias = -0.0003;
+    sun.shadow.normalBias = 0.02;
+    s.add(sun, sun.target);
   }
 
-  /** 靶道：地板、三面墙、隔板、顶灯、黄线和距离标记、靶纸。 */
+  /** 原创场景：沙色院落训练场。砂石地面、两侧灰泥墙（带窗洞）、尽头砂岩砖墙（带门洞）、木箱油桶、黄线、靶纸。 */
   buildRoom() {
     const s = this.scene;
     const solid = mesh => { s.add(mesh); this.solids.push(mesh); return mesh; };
+    const WALL_H = 5.2;
 
-    const floor = solid(new THREE.Mesh(new THREE.PlaneGeometry(8, 34),
-      new THREE.MeshStandardMaterial({ map: TEX.floor, roughness: 0.9, metalness: 0.05 })));
+    const floor = solid(new THREE.Mesh(new THREE.PlaneGeometry(40, 60), pbrMat('sandstone_cracks', 12, 18, { normal: 1.3 })));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, -10);
     floor.receiveShadow = true;
 
-    const wallMat = new THREE.MeshStandardMaterial({ map: TEX.wall, roughness: 0.85, metalness: 0.05 });
-    const back = solid(new THREE.Mesh(new THREE.PlaneGeometry(8, 6), wallMat));
-    back.position.set(0, 3, WALL_Z);
+    const back = solid(new THREE.Mesh(new THREE.PlaneGeometry(6.8, WALL_H), pbrMat('sandstone_blocks_05', 2.4, 1.85, { normal: 1.2 })));
+    back.position.set(0, WALL_H / 2, WALL_Z);
     back.receiveShadow = true;
 
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xb09a78, roughness: 0.9 });    // 墙头 / 墙脚
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x17130f, roughness: 1 });     // 窗洞 / 门洞
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.85 });  // 木框
+    const box = (w, h, d, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = m.receiveShadow = true;
+      s.add(m);
+      return m;
+    };
+
     for (const side of [-1, 1]) {
-      const wall = solid(new THREE.Mesh(new THREE.PlaneGeometry(34, 6), wallMat.clone()));
-      wall.material.map = TEX.wall.clone();
-      wall.material.map.repeat.set(8, 2);
-      wall.material.map.needsUpdate = true;
+      const wall = solid(new THREE.Mesh(new THREE.PlaneGeometry(36, WALL_H), pbrMat('beige_wall_001', 12, 1.75, { normal: 1.4 })));
       wall.rotation.y = -side * Math.PI / 2;
-      wall.position.set(side * 3.4, 3, -10);
+      wall.position.set(side * 3.4, WALL_H / 2, -10);
       wall.receiveShadow = true;
-      // 隔板柱 + 橙色灯条，让纵深感更强
-      for (let z = -2; z >= -11; z -= 3) {
-        const post = solid(new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.2, 0.25),
-          new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.7 })));
-        post.position.set(side * 3.2, 1.6, z);
-        post.castShadow = post.receiveShadow = true;
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.6, 0.04), new THREE.MeshBasicMaterial({ color: 0xff5a36 }));
-        strip.position.set(side * 3.06, 1.6, z + 0.13);
-        s.add(strip);
+      box(0.5, 0.22, 36, capMat, side * 3.55, WALL_H + 0.11, -10);     // 墙头压顶
+      box(0.08, 0.35, 36, capMat, side * 3.37, 0.175, -10);            // 墙脚
+      for (const z of [-2.6, -9.6]) {                                  // 窗洞 + 上下木框
+        box(0.04, 1.25, 1.0, darkMat, side * 3.39, 3.0, z);
+        box(0.1, 0.1, 1.25, woodMat, side * 3.35, 3.68, z);
+        box(0.1, 0.08, 1.15, woodMat, side * 3.35, 2.34, z);
       }
     }
+    // 尽头墙：门洞、门框、横梁、压顶
+    box(1.25, 2.4, 0.04, darkMat, -2.25, 1.2, WALL_Z + 0.02);
+    box(1.5, 0.16, 0.18, woodMat, -2.25, 2.48, WALL_Z + 0.08);
+    box(0.12, 2.4, 0.12, woodMat, -2.95, 1.2, WALL_Z + 0.06);
+    box(0.12, 2.4, 0.12, woodMat, -1.55, 1.2, WALL_Z + 0.06);
+    box(6.8, 0.22, 0.5, capMat, 0, WALL_H + 0.11, WALL_Z - 0.1);
 
-    for (let z = -1.5; z >= -11.5; z -= 2.5) {   // 顶灯条
-      const light = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.12), new THREE.MeshBasicMaterial({ color: 0xfff3e0 }));
-      light.position.set(0, 4.0, z);
-      s.add(light);
-    }
+    // 靠墙摆的道具（CC0 模型）。只是装饰，不参与子弹判定
+    const prop = (key, x, z, rotY, scale, y = 0) => {
+      const o = ASSETS.models[key].clone(true);
+      if (key === 'militaryCrate') {           // 这个模型里有好几个箱子，只留一个
+        for (const c of o.children.slice()) {
+          if (!/_a$/.test(c.name)) o.remove(c);
+          else c.position.x += 0.5;
+        }
+      }
+      o.position.set(x, y, z);
+      o.rotation.y = rotY;
+      o.scale.setScalar(scale);
+      o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
+      s.add(o);
+    };
+    prop('crate', -2.6, -3.4, 0.25, 1.5);
+    prop('crate', -2.65, -3.35, -0.1, 1.5, 0.48);     // 叠在上面的第二个箱子
+    prop('jerrycan', -2.25, -4.3, 0.7, 1.2);
+    prop('barrel', 2.75, -4.4, 0.3, 1.1);
+    prop('barrel', 2.55, -5.05, 1.1, 1.1);
+    prop('militaryCrate', -2.75, -8.2, Math.PI / 2 + 0.15, 1.6);
+    prop('militaryCrate', 2.7, -8.8, -Math.PI / 2 - 0.1, 1.6);
+    prop('barrel', -2.8, -10.8, 0.4, 1.1);
+    prop('crate', 2.55, -11.2, 0.15, 1.5);
+    prop('jerrycan', 2.4, -10.4, -0.5, 1.2);
 
     for (const side of [-1, 1]) {                 // 地面两条黄线
       const line = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 30), new THREE.MeshBasicMaterial({ color: 0xd9a92e }));
@@ -1005,43 +1284,41 @@ class Range {
     board.receiveShadow = true;
   }
 
-  /** 一把用方块拼出来的步枪。muzzle = 枪口，port = 抛壳口。 */
+  /** 第一人称的枪：AK 模型 + 两只手臂（迷彩袖子 + 手套）。muzzle = 枪口，port = 抛壳口。 */
   buildGun() {
     const g = new THREE.Group();
-    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2e36, metalness: 0.6, roughness: 0.38 });
-    const mid = new THREE.MeshStandardMaterial({ color: 0x3e4552, metalness: 0.5, roughness: 0.45 });
-    const acc = new THREE.MeshStandardMaterial({ color: 0xff5a36, metalness: 0.3, roughness: 0.4, emissive: 0x3a0b02 });
-    const block = (w, h, d, m, x, y, z, rx = 0) => {
-      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      o.position.set(x, y, z);
-      o.rotation.x = rx;
+    const ak = ASSETS.models.ak.clone(true);
+    ak.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      o.material.envMapIntensity = 1.0;
+    });
+    g.add(ak);
+
+    const sleeve = new THREE.MeshStandardMaterial({ map: camoTexture(), roughness: 0.92 });
+    const glove = new THREE.MeshStandardMaterial({ color: 0x2a2722, roughness: 0.75 });
+    // 从 a 到 b 的一段胶囊
+    const limb = (a, b, r, mat) => {
+      const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, a.distanceTo(b), 6, 14), mat);
+      o.position.copy(a).lerp(b, 0.5);
+      o.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
       g.add(o);
     };
-    const tube = (r, len, z) => {
-      const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), dark);
-      o.rotation.x = Math.PI / 2;
-      o.position.set(0, 0.008, z);
-      g.add(o);
-    };
-    block(0.046, 0.07, 0.3, dark, 0, 0, 0);           // 机匣
-    block(0.03, 0.012, 0.28, mid, 0, 0.041, -0.01);   // 导轨
-    block(0.052, 0.062, 0.22, mid, 0, -0.004, -0.25); // 护木
-    block(0.054, 0.012, 0.16, acc, 0, 0.022, -0.26);
-    tube(0.011, 0.18, -0.44);                         // 枪管
-    tube(0.018, 0.055, -0.55);                        // 制退器
-    block(0.036, 0.13, 0.06, dark, 0, -0.09, -0.07, 0.22);   // 弹匣
-    block(0.036, 0.1, 0.045, mid, 0, -0.08, 0.1, -0.3);      // 握把
-    block(0.042, 0.07, 0.17, mid, 0, -0.005, 0.23);          // 枪托
-    block(0.036, 0.01, 0.07, dark, 0, 0.052, -0.03);         // 红点镜底座
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0025, 8, 32), dark);
-    ring.position.set(0, 0.077, -0.06);
-    g.add(ring);
+    for (const [handPos, elbowPos, fistScale] of GUN.arms) {
+      const hand = new THREE.Vector3(...handPos), elbow = new THREE.Vector3(...elbowPos);
+      limb(hand, hand.clone().lerp(elbow, 0.22), 0.034, glove);    // 手腕
+      limb(hand.clone().lerp(elbow, 0.2), elbow, 0.045, sleeve);   // 前臂
+      const fist = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), glove);
+      fist.scale.set(...fistScale);
+      fist.position.copy(hand);
+      g.add(fist);
+    }
 
     this.muzzle = new THREE.Object3D();
-    this.muzzle.position.set(0, 0.008, -0.59);
+    this.muzzle.position.set(...GUN.muzzle);
     g.add(this.muzzle);
     this.port = new THREE.Object3D();
-    this.port.position.set(0.03, 0.02, -0.02);
+    this.port.position.set(0.03, 0.012, -0.03);
     g.add(this.port);
 
     this.flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -1107,7 +1384,7 @@ class Range {
     this.scene.add(hole);
     this.holes.push(hole);
     if (this.holes.length > 160) this.scene.remove(this.holes.shift());
-    this.dust.emit(hit.point, 6, { color: [0.55, 0.52, 0.48], speed: 1.2, dir: normal, life: 0.6, gravity: 3, up: 0.3 });
+    this.dust.emit(hit.point, 8, { color: [0.78, 0.68, 0.52], speed: 1.2, dir: normal, life: 0.6, gravity: 3, up: 0.3 });
     this.sparks.emit(hit.point, 4, { color: [1, 0.7, 0.3], speed: 2.5, dir: normal, life: 0.2 });
   }
 
@@ -1135,7 +1412,7 @@ class Range {
     if (kill) {
       this.freeze = 0.07;      // 整个世界停顿 70 毫秒，击杀才有“分量”
       app.shake += 1.4;
-      d.die(zone);
+      d.die(zone, dir);
     }
     app.onHit(zone, kill);
   }
@@ -1251,12 +1528,12 @@ class Range {
   render() {
     const view = app.viewAngles(), kick = app.kick.p;
 
-    // 枪：跟着视角转，开镜时移到屏幕中间；kick 让枪身往后一顶
+    // 枪：跟着视角转，开镜时从右下移到屏幕中间；kick 让枪身往后一顶、枪口上扬
     this.rig.position.copy(EYE);
     this.rig.rotation.set(view.pitch + kick * DEG, view.yaw, 0);
     const a = easeIO(app.ads);
-    this.gun.position.set(lerp(0.1, 0, a), lerp(-0.15, -0.075, a), lerp(-0.5, -0.46, a) + kick * 0.014);
-    this.gun.rotation.set(kick * DEG * 2.2, lerp(0.04, 0, a), 0);
+    this.gun.position.set(lerp(GUN.hip[0], GUN.ads[0], a), lerp(GUN.hip[1], GUN.ads[1], a), lerp(GUN.hip[2], GUN.ads[2], a) + kick * 0.014);
+    this.gun.rotation.set(kick * DEG * 2.2 + lerp(GUN.pitch, 0, a), lerp(GUN.yaw, 0, a), lerp(GUN.roll, 0, a));
 
     // 镜头：在视角基础上叠加 kick（视觉后坐）和抖动。这两样只影响画面，不影响子弹方向
     const shake = app.shake, n = app.shakeNoise;
@@ -1266,7 +1543,24 @@ class Range {
     this.camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, n.z * shake * 0.003, 'YXZ'));
     this.camera.fov = lerp(FOV_HIP, FOV_ADS, easeIO(app.ads));
     this.camera.updateProjectionMatrix();
+    this.camera.layers.set(0);
     renderer.render(this.scene, this.camera);
+
+    // 第二遍只画枪：清掉深度、去掉天空和雾，枪就永远盖在场景上面
+    const c = this.gunCamera;
+    c.position.copy(this.camera.position);
+    c.quaternion.copy(this.camera.quaternion);
+    c.fov = lerp(FOV_HIP, FOV_ADS, easeIO(app.ads));
+    c.updateProjectionMatrix();
+    const { background, fog } = this.scene;
+    this.scene.background = null;
+    this.scene.fog = null;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(this.scene, c);
+    renderer.autoClear = true;
+    this.scene.background = background;
+    this.scene.fog = fog;
   }
 
   /** 3D 点 → 2D 叠加层坐标。 */
@@ -2005,7 +2299,10 @@ chrome({
   onPause: () => app.pause(),
   canPause: () => game.state === 'play',
 });
-document.getElementById('startBtn').addEventListener('click', () => app.start());
+const startBtn = document.getElementById('startBtn');
+startBtn.addEventListener('click', () => app.start());
+startBtn.textContent = '开始 START';   // 素材加载完了才能开始
+startBtn.disabled = false;
 document.getElementById('againBtn').addEventListener('click', () => app.start());
 document.getElementById('resumeBtn').addEventListener('click', () => app.resume());
 document.getElementById('quitBtn').addEventListener('click', () => {
