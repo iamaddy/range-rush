@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>">
 <style>
 /* 外壳样式：9:16 竖屏舞台 + 菜单浮层 */
-:root { --bg: #07090f; --acc: #ff7a2f; --ink: #fff; --dim: rgba(255,255,255,.66); }
+:root { --bg: #07090f; --acc: #ff5a36; --ink: #fff; --dim: rgba(255,255,255,.66); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
   font-family: -apple-system, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
@@ -68,7 +68,7 @@ body:not(.playing) #pauseBtn { display: none; }
 @media (prefers-reduced-motion: reduce) { .overlay, .card { transition: none; } .newbest.on { animation: none; } }
 </style>
 <style>
-  :root { --acc: #ff5a36; }
+  /* 靶场专用：准星光标、触屏按钮、键位提示 */
   #out { cursor: crosshair; }
   .pad { position: absolute; z-index: 4; display: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
     background: rgba(10,14,24,.45); color: #fff; font-weight: 900; touch-action: none;
@@ -137,11 +137,31 @@ body:not(.playing) #pauseBtn { display: none; }
 </div>
 
 <script type="module">
+// 60 秒靶场 · Range Rush
+//
+// 文件从上到下：
+//   1. 外壳     画质、最高分、浮层、暂停 / 静音按钮
+//   2. 常量     视角、弹匣、射速、伤害倍率、弹道路线 PATTERN
+//   3. 音效     全部用 WebAudio 现场合成：枪声 = 咔（机械）+ 砰（低频）+ 回响
+//   4. 贴图     地板、墙、靶纸、弹孔、枪口火光都用 canvas 画出来
+//   5. 粒子     火花、灰尘
+//   6. 靶人     Dummy：分部位碰撞盒 + 受击弹簧 + 倒地
+//   7. 靶场     Range：3D 场景、枪、射线判定、弹孔、弹壳、弹光、HUD
+//   8. 游戏规则 难度表 LEVELS、开火、后坐力、换弹、得分、计时
+//   9. 画面叠加 分数、倒计时、击杀飘字、关卡横幅
+//  10. 输入和主循环
+//
+// 坐标系：米为单位，y 向上，玩家站在原点朝 -z 看。
+// 视角用 yaw（左右）/ pitch（上下）两个角度表示；后坐力叠加在这两个角度上。
+// 2D 叠加层用 1080×1920 的“逻辑像素”，实际分辨率由 quality() 决定。
+
 import * as THREE from 'three';
-// 外壳：画质、最高分、浮层切换、静音 / 暂停按钮、切后台自动暂停
+
+// ═════════════════════════ 1. 外壳 ═════════════════════════
+
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 
-// 渲染分辨率系数：逻辑画布永远是 1080×1920，实际像素按屏幕大小缩放
+/** 渲染分辨率系数：逻辑画布永远是 1080×1920，实际像素按屏幕大小缩放。URL 加 ?q=1 可强制满分辨率。 */
 function quality() {
   const h = Math.min(innerHeight, innerWidth * 16 / 9);
   const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -152,1221 +172,1734 @@ function quality() {
   return Math.round(q * 100) / 100;
 }
 
+/** 最高分存在 localStorage；隐私模式下读写失败就当没有。 */
 const best = {
-  get(k) { try { return +localStorage.getItem('gd:' + k) || 0; } catch { return 0; } },
-  set(k, v) { try { localStorage.setItem('gd:' + k, String(v)); } catch { /* 隐私模式 */ } },
+  get(key) {
+    try { return +localStorage.getItem('gd:' + key) || 0; } catch { return 0; }
+  },
+  set(key, value) {
+    try { localStorage.setItem('gd:' + key, String(value)); } catch { /* 隐私模式 */ }
+  },
 };
 
+/** 显示某个浮层（menu / paused / over），传 null 表示进入游戏画面。 */
 function show(id) {
-  document.querySelectorAll('.overlay').forEach(o => { o.classList.toggle('show', o.id === id); o.inert = o.id !== id; });
+  for (const o of document.querySelectorAll('.overlay')) {
+    o.classList.toggle('show', o.id === id);
+    o.inert = o.id !== id;
+  }
   document.body.classList.toggle('playing', !id);
 }
 
-// 右上角：静音 + 暂停。回调由各游戏自己实现
+/** 右上角的暂停 + 静音按钮；切到后台时自动暂停。 */
 function chrome({ onMute, onPause, canPause }) {
   const wrap = document.createElement('div');
   wrap.id = 'chrome';
-  wrap.innerHTML = '<button id="pauseBtn" aria-label="暂停 Pause">⏸</button><button id="muteBtn" aria-label="静音 Mute">🔊</button>';
+  wrap.innerHTML =
+    '<button id="pauseBtn" aria-label="暂停 Pause">⏸</button>' +
+    '<button id="muteBtn" aria-label="静音 Mute">🔊</button>';
   document.getElementById('stage').appendChild(wrap);
+
   let muted = false;
   try { muted = localStorage.getItem('gd:muted') === '1'; } catch {}
-  const mb = wrap.querySelector('#muteBtn');
-  const apply = () => { mb.textContent = muted ? '🔇' : '🔊'; onMute(muted); };
-  mb.addEventListener('click', e => { e.stopPropagation(); muted = !muted; try { localStorage.setItem('gd:muted', muted ? '1' : '0'); } catch {} apply(); });
-  wrap.querySelector('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); onPause(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && canPause()) onPause(); });
+  const muteBtn = wrap.querySelector('#muteBtn');
+  const apply = () => {
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+    onMute(muted);
+  };
+  muteBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    muted = !muted;
+    try { localStorage.setItem('gd:muted', muted ? '1' : '0'); } catch {}
+    apply();
+  });
+  wrap.querySelector('#pauseBtn').addEventListener('click', e => {
+    e.stopPropagation();
+    onPause();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && canPause()) onPause();
+  });
   apply();
-  return { get muted() { return muted; } };
 }
 
-// ───────────────────────── 常量 ─────────────────────────
-const W = 1080, H = 1920;
+// ═════════════════════════ 2. 常量 ═════════════════════════
+
+const W = 1080, H = 1920;                    // 逻辑画布
 const DEG = Math.PI / 180;
 const FONT = '-apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
-const EYE = new THREE.Vector3(0, 1.6, 0);
-const DUMMY_Z = -7, FAR_Z = -11, WALL_Z = -12;
-const HEAD_Y = 1.66, CHEST_Y = 1.22;
-const FIRE_DT = 0.1, MAG = 30, BASE_DMG = 25;
-const FOV_HIP = 50, FOV_ADS = 28;
-const ACC = '#ff5a36', CYAN = '#4fd2ff', YEL = '#ffd24a', RED = '#ff4d4d';
+const EYE = new THREE.Vector3(0, 1.6, 0);    // 眼睛 = 射线起点 = 屏幕中心
+const WALL_Z = -12;                          // 靶场尽头的墙
+const CHEST_Y = 1.22;                        // 开局默认瞄准的高度
+const FIRE_DT = 0.1;                         // 射速：每 0.1 秒一发
+const MAG = 30;                              // 弹匣容量
+const BASE_DMG = 25;                         // 身体一枪的伤害（靶人 100 血）
+const FOV_HIP = 50, FOV_ADS = 28;            // 腰射 / 开镜的视角
+const ACC = '#ff5a36', CYAN = '#4fd2ff', YEL = '#ffd24a';
+
+// 部位伤害倍率：头 ×4 = 一枪死，身体 4 枪
 const ZONES = {
-  head: { mult: 4,    name: '头',   color: 0xff4d4d, css: RED },
-  body: { mult: 1,    name: '身体', color: 0xffd24a, css: YEL },
-  arm:  { mult: 1,    name: '手臂', color: 0xffd24a, css: YEL },
-  leg:  { mult: 0.75, name: '腿',   color: 0x4fd2ff, css: CYAN },
+  head: { mult: 4 },
+  body: { mult: 1 },
+  arm: { mult: 1 },
+  leg: { mult: 0.75 },
 };
-const JUICE_KEYS = ['flash', 'kick', 'sound', 'hitmark', 'flinch', 'kill', 'lowAmmo'];
-const JUICE_NAMES = {
-  flash: '枪口火光 · 弹壳', kick: '枪身后坐 · 镜头震动', sound: '枪声三层：咔 砰 回响',
-  hitmark: '命中提示 · 伤害数字', flinch: '受击抖动 · 火花', kill: '击杀停顿 · 倒地', lowAmmo: '子弹快空：声音变了',
-};
-const allJuice = v => Object.fromEntries(JUICE_KEYS.map(k => [k, v]));
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const easeIO = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 const easeBack = t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
-function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/** 可设种子的伪随机数（mulberry32），给子弹散布用。 */
+function rng(seed) {
+  return () => {
+    seed |= 0;
+    seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/** yaw / pitch → 单位方向向量。yaw = 0、pitch = 0 时朝 -z。 */
 function dirFrom(yaw, pitch, out = new THREE.Vector3()) {
   return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 }
+
+/** 从眼睛看向点 p 需要的 yaw / pitch。 */
 function anglesTo(p) {
   const d = p.clone().sub(EYE);
   return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.atan2(d.y, Math.hypot(d.x, d.z)) };
 }
-const strafeX = t => 1.4 * Math.sin(1.8 * t);
 
-// 弹道路线（度，累计值）：先往上，再往左摆，再往右摆。固定 → 可以练
+/**
+ * 弹道路线：第 i 发子弹时视角被顶到哪（单位：度，累计值）。
+ * 先往上跳，再往左摆，再往右摆。路线固定 → 玩家可以练出“压枪”的手感。
+ */
 const PATTERN = (() => {
-  const p = []; let x = 0, y = 0;
+  const p = [];
+  let x = 0, y = 0;
   for (let i = 0; i < MAG; i++) {
     if (i > 0) {
-      if (i < 10) { y += 0.5; x += (i % 2 ? 0.05 : -0.04); }
-      else if (i < 19) { y += 0.12; x -= 0.3; }
-      else { y += 0.05; x += 0.35; }
+      if (i < 10) { y += 0.5; x += (i % 2 ? 0.05 : -0.04); }   // 前 10 发：往上
+      else if (i < 19) { y += 0.12; x -= 0.3; }                // 然后往左
+      else { y += 0.05; x += 0.35; }                           // 最后往右
     }
     p.push({ x, y });
   }
   return p;
 })();
 
-// ───────────────────────── 音效（WebAudio 合成，可一起录进视频）─────────────────────────
+/** 阻尼弹簧 s = { p 位移, v 速度 }，k 劲度，c 阻尼。用于受击晃动和枪身后坐。 */
+const spring = (s, k, c, dt) => {
+  s.v += (-k * s.p - c * s.v) * dt;
+  s.p += s.v * dt;
+};
+
+// ═════════════════════════ 3. 音效（WebAudio 合成）═════════════════════════
+
 const Sound = {
-  ctx: null, master: null, dest: null, buf: null, t0: null, capture: false, log: [],
-  now() { return this.t0 ?? this.ctx.currentTime; },
-  noiseBuf(c) {
-    const n = c.sampleRate * 1.5, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-    return b;
-  },
+  ctx: null, master: null, noiseBuffer: null, muted: false,
+
+  /** 浏览器要求用户点过之后才能出声，所以第一次点击时再初始化。 */
   init() {
     if (this.ctx) { this.ctx.resume(); return; }
     const c = this.ctx = new AudioContext();
+    // 压缩器：连射时很多声音叠在一起也不会爆音
     const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -10; comp.ratio.value = 6; comp.attack.value = 0.002; comp.release.value = 0.15;
-    this.master = c.createGain(); this.master.gain.value = this.muted ? 0 : 0.85;
-    this.master.connect(comp); comp.connect(c.destination);
-    this.buf = this.noiseBuf(c);
+    comp.threshold.value = -10;
+    comp.ratio.value = 6;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.15;
+    this.master = c.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.85;
+    this.master.connect(comp);
+    comp.connect(c.destination);
+    const n = c.sampleRate * 1.5;
+    this.noiseBuffer = c.createBuffer(1, n, c.sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
   },
-  env(g, t, a, peak, dur) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + a);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  setMuted(m) {
+    this.muted = m;
+    if (this.master) this.master.gain.value = m ? 0 : 0.85;
   },
-  noise(type, f0, f1, q, peak, dur, a = 0.004, delay = 0) {
+
+  /** 音量包络：attack 秒内升到 peak，再在 dur 秒内衰减到无声。 */
+  envelope(gain, t, attack, peak, dur) {
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(peak, t + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  },
+  /** 滤波噪声。每次随机播放速度和起点，连射时不会听起来一模一样。 */
+  noise(filterType, f0, f1, q, peak, dur, attack = 0.004, delay = 0) {
     if (!this.ctx) return;
-    const c = this.ctx, t = this.now() + delay;
-    const s = c.createBufferSource(); s.buffer = this.buf;
-    s.playbackRate.value = 0.8 + Math.random() * 0.4;
-    const f = c.createBiquadFilter(); f.type = type; f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = c.createGain(); this.env(g, t, a, peak, dur);
-    s.connect(f).connect(g).connect(this.master); s.start(t, Math.random() * 0.3); s.stop(t + dur + 0.05);
+    const c = this.ctx, t = c.currentTime + delay;
+    const src = c.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const filter = c.createBiquadFilter();
+    filter.type = filterType;
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(f0, t);
+    filter.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const gain = c.createGain();
+    this.envelope(gain, t, attack, peak, dur);
+    src.connect(filter).connect(gain).connect(this.master);
+    src.start(t, Math.random() * 0.3);
+    src.stop(t + dur + 0.05);
   },
-  tone(type, f0, f1, peak, dur, a = 0.003, delay = 0) {
+  tone(wave, f0, f1, peak, dur, attack = 0.003, delay = 0) {
     if (!this.ctx) return;
-    const c = this.ctx, t = this.now() + delay;
-    const o = c.createOscillator(); o.type = type;
-    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = c.createGain(); this.env(g, t, a, peak, dur);
-    o.connect(g).connect(this.master); o.start(t); o.stop(t + dur + 0.05);
+    const c = this.ctx, t = c.currentTime + delay;
+    const osc = c.createOscillator();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const gain = c.createGain();
+    this.envelope(gain, t, attack, peak, dur);
+    osc.connect(gain).connect(this.master);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
   },
-  shot(full, low) {
-    if (!full) { this.noise('highpass', 2600, 2000, 0.7, 0.2, 0.05, 0.002); return; }
-    this.noise('highpass', 4200, 2400, 0.8, 0.42, 0.05, 0.001);      // 咔：机械
+
+  /** 枪声三层：咔（机械）+ 砰（低频冲击）+ 回响。lowAmmo 时多一声高频“叮”，提醒子弹快没了。 */
+  shot(lowAmmo) {
+    this.noise('highpass', 4200, 2400, 0.8, 0.42, 0.05, 0.001);      // 咔
     this.tone('square', 900, 280, 0.05, 0.03, 0.001);
-    this.tone('sine', 165, 38, 0.95, 0.2, 0.002);                    // 砰：低频冲击
+    this.tone('sine', 165, 38, 0.95, 0.2, 0.002);                    // 砰
     this.noise('lowpass', 2600, 180, 0.7, 0.85, 0.12, 0.002);
     this.noise('bandpass', 1100, 320, 0.9, 0.15, 0.75, 0.03, 0.02);  // 回响
-    if (low) { this.tone('triangle', 3300, 3150, 0.12, 0.08, 0.001, 0.012); this.noise('highpass', 7000, 6000, 1, 0.1, 0.06, 0.001, 0.01); }
+    if (lowAmmo) {
+      this.tone('triangle', 3300, 3150, 0.12, 0.08, 0.001, 0.012);
+      this.noise('highpass', 7000, 6000, 1, 0.1, 0.06, 0.001, 0.01);
+    }
   },
-  hit()      { this.tone('square', 2100, 1950, 0.07, 0.035); this.noise('highpass', 6500, 5000, 0.8, 0.12, 0.03); },
-  headshot() { this.tone('sine', 2400, 2380, 0.3, 0.45); this.tone('sine', 3620, 3600, 0.13, 0.32, 0.003, 0.008);
-               this.tone('triangle', 1250, 1200, 0.12, 0.12); this.noise('highpass', 7000, 5000, 0.8, 0.15, 0.04); },
-  kill()     { this.tone('sine', 120, 42, 0.75, 0.35); this.tone('sine', 880, 880, 0.11, 0.2, 0.004, 0.07); this.tone('sine', 1320, 1320, 0.1, 0.3, 0.004, 0.14); },
-  empty()    { this.tone('square', 1700, 1500, 0.06, 0.025); this.noise('bandpass', 3000, 2500, 3, 0.15, 0.03); },
-  reload()   { for (const d of [0, 0.55, 1.15]) { this.noise('bandpass', 1900, 900, 3, 0.35, 0.08, 0.002, d); this.tone('square', 420, 200, 0.06, 0.05, 0.001, d); } },
-  whiz()     { this.noise('bandpass', 3200, 700, 4, 0.3, 0.35, 0.02); },
-  pop()      { this.tone('sine', 600, 900, 0.15, 0.12); },
-  thud()     { this.tone('sine', 90, 50, 0.4, 0.2); this.noise('lowpass', 600, 150, 1, 0.3, 0.12); },
+  hit() {
+    this.tone('square', 2100, 1950, 0.07, 0.035);
+    this.noise('highpass', 6500, 5000, 0.8, 0.12, 0.03);
+  },
+  headshot() {   // 清脆的“叮”
+    this.tone('sine', 2400, 2380, 0.3, 0.45);
+    this.tone('sine', 3620, 3600, 0.13, 0.32, 0.003, 0.008);
+    this.tone('triangle', 1250, 1200, 0.12, 0.12);
+    this.noise('highpass', 7000, 5000, 0.8, 0.15, 0.04);
+  },
+  kill() {
+    this.tone('sine', 120, 42, 0.75, 0.35);
+    this.tone('sine', 880, 880, 0.11, 0.2, 0.004, 0.07);
+    this.tone('sine', 1320, 1320, 0.1, 0.3, 0.004, 0.14);
+  },
+  empty() {      // 空仓
+    this.tone('square', 1700, 1500, 0.06, 0.025);
+    this.noise('bandpass', 3000, 2500, 3, 0.15, 0.03);
+  },
+  reload() {     // 退弹匣、插弹匣、拉枪栓
+    for (const delay of [0, 0.55, 1.15]) {
+      this.noise('bandpass', 1900, 900, 3, 0.35, 0.08, 0.002, delay);
+      this.tone('square', 420, 200, 0.06, 0.05, 0.001, delay);
+    }
+  },
+  pop() {
+    this.tone('sine', 600, 900, 0.15, 0.12);
+  },
 };
 
-// ───────────────────────── 程序化贴图 ─────────────────────────
-function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-function speckle(g, w, h, n, a) {
+// ═════════════════════════ 4. 程序化贴图 ═════════════════════════
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function toTexture(canvas) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** 随机的深浅小点，让平面看起来有质感。 */
+function speckle(g, w, h, n, alpha) {
   for (let i = 0; i < n; i++) {
-    g.fillStyle = Math.random() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.6})`;
+    g.fillStyle = Math.random() < 0.5 ? `rgba(0,0,0,${alpha})` : `rgba(255,255,255,${alpha * 0.6})`;
     g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
   }
 }
+
+/** 水泥地 + 方格缝。 */
 function floorTexture() {
-  const c = mk(1024, 1024), g = c.getContext('2d');
-  g.fillStyle = '#2a2e36'; g.fillRect(0, 0, 1024, 1024);
+  const c = makeCanvas(1024, 1024), g = c.getContext('2d');
+  g.fillStyle = '#2a2e36';
+  g.fillRect(0, 0, 1024, 1024);
   speckle(g, 1024, 1024, 60000, 0.08);
-  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 3;
-  for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 256, 0); g.lineTo(i * 256, 1024); g.stroke(); g.beginPath(); g.moveTo(0, i * 256); g.lineTo(1024, i * 256); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 8);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  g.strokeStyle = 'rgba(0,0,0,.35)';
+  g.lineWidth = 3;
+  for (let i = 0; i <= 4; i++) {
+    g.beginPath(); g.moveTo(i * 256, 0); g.lineTo(i * 256, 1024); g.stroke();
+    g.beginPath(); g.moveTo(0, i * 256); g.lineTo(1024, i * 256); g.stroke();
+  }
+  const t = toTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 8);
+  t.anisotropy = 8;
+  return t;
 }
+
+/** 砖墙：每行错开半块。 */
 function wallTexture() {
-  const c = mk(1024, 512), g = c.getContext('2d');
-  g.fillStyle = '#3a3f4a'; g.fillRect(0, 0, 1024, 512);
+  const c = makeCanvas(1024, 512), g = c.getContext('2d');
+  g.fillStyle = '#3a3f4a';
+  g.fillRect(0, 0, 1024, 512);
   speckle(g, 1024, 512, 40000, 0.07);
-  g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 4;
-  for (let y = 0; y <= 512; y += 128) { g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke();
-    for (let x = (y / 128) % 2 ? 128 : 0; x <= 1024; x += 256) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 128); g.stroke(); } }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
-  t.colorSpace = THREE.SRGBColorSpace; return t;
+  g.strokeStyle = 'rgba(0,0,0,.4)';
+  g.lineWidth = 4;
+  for (let y = 0; y <= 512; y += 128) {
+    g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke();
+    for (let x = (y / 128) % 2 ? 128 : 0; x <= 1024; x += 256) {
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 128); g.stroke();
+    }
+  }
+  const t = toTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  return t;
 }
+
+/** 墙上的环形靶纸。 */
 function targetTexture() {
-  const c = mk(600, 800), g = c.getContext('2d');
-  g.fillStyle = '#e9e2cf'; g.fillRect(0, 0, 600, 800);
+  const c = makeCanvas(600, 800), g = c.getContext('2d');
+  g.fillStyle = '#e9e2cf';
+  g.fillRect(0, 0, 600, 800);
   speckle(g, 600, 800, 8000, 0.04);
   const cx = 300, cy = 400;
   for (let r = 10; r >= 1; r--) {
-    g.beginPath(); g.arc(cx, cy, r * 28, 0, Math.PI * 2);
-    g.fillStyle = r <= 3 ? (r === 1 ? ACC : '#1b1e25') : (r % 2 ? '#e9e2cf' : '#d6cdb5'); g.fill();
-    g.lineWidth = 3; g.strokeStyle = r <= 3 ? '#e9e2cf' : '#1b1e25'; g.stroke();
+    g.beginPath();
+    g.arc(cx, cy, r * 28, 0, Math.PI * 2);
+    g.fillStyle = r === 1 ? ACC : r <= 3 ? '#1b1e25' : (r % 2 ? '#e9e2cf' : '#d6cdb5');
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = r <= 3 ? '#e9e2cf' : '#1b1e25';
+    g.stroke();
   }
-  g.strokeStyle = 'rgba(20,20,25,.6)'; g.lineWidth = 2;
+  g.strokeStyle = 'rgba(20,20,25,.6)';
+  g.lineWidth = 2;
   g.beginPath(); g.moveTo(cx, 40); g.lineTo(cx, 760); g.moveTo(20, cy); g.lineTo(580, cy); g.stroke();
-  g.fillStyle = '#1b1e25'; g.font = `700 34px ${FONT}`; g.textAlign = 'center'; g.fillText('RANGE · 12m', cx, 770);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  g.fillStyle = '#1b1e25';
+  g.font = `700 34px ${FONT}`;
+  g.textAlign = 'center';
+  g.fillText('RANGE · 12m', cx, 770);
+  return toTexture(c);
 }
+
+/** 弹孔：黑洞 + 亮边 + 几道裂纹。 */
 function holeTexture() {
-  const c = mk(128, 128), g = c.getContext('2d');
-  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 62);
-  grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(0.28, 'rgba(5,5,5,1)');
-  grd.addColorStop(0.42, 'rgba(40,36,32,.85)'); grd.addColorStop(1, 'rgba(40,36,32,0)');
-  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = 'rgba(255,236,200,.95)'; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 21, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#000'; g.beginPath(); g.arc(64, 64, 18, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 2;
-  for (let i = 0; i < 6; i++) { const a = Math.random() * Math.PI * 2, r = 22 + Math.random() * 30;
-    g.beginPath(); g.moveTo(64 + Math.cos(a) * 16, 64 + Math.sin(a) * 16); g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const c = makeCanvas(128, 128), g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(0.28, 'rgba(5,5,5,1)');
+  grad.addColorStop(0.42, 'rgba(40,36,32,.85)');
+  grad.addColorStop(1, 'rgba(40,36,32,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,236,200,.95)';
+  g.lineWidth = 5;
+  g.beginPath(); g.arc(64, 64, 21, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#000';
+  g.beginPath(); g.arc(64, 64, 18, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.6)';
+  g.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.random() * Math.PI * 2, r = 22 + Math.random() * 30;
+    g.beginPath();
+    g.moveTo(64 + Math.cos(a) * 16, 64 + Math.sin(a) * 16);
+    g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r);
+    g.stroke();
+  }
+  return toTexture(c);
 }
+
+/** 枪口火光：7 道放射状火舌 + 中心亮斑。 */
 function flashTexture() {
-  const c = mk(256, 256), g = c.getContext('2d');
+  const c = makeCanvas(256, 256), g = c.getContext('2d');
   g.translate(128, 128);
   for (let i = 0; i < 7; i++) {
     g.rotate(Math.PI * 2 / 7 + Math.random() * 0.3);
-    const grd = g.createLinearGradient(0, 0, 0, -120);
-    grd.addColorStop(0, 'rgba(255,240,200,1)'); grd.addColorStop(1, 'rgba(255,140,40,0)');
-    g.fillStyle = grd; g.beginPath(); g.moveTo(-14, 0); g.lineTo(0, -80 - Math.random() * 40); g.lineTo(14, 0); g.fill();
+    const grad = g.createLinearGradient(0, 0, 0, -120);
+    grad.addColorStop(0, 'rgba(255,240,200,1)');
+    grad.addColorStop(1, 'rgba(255,140,40,0)');
+    g.fillStyle = grad;
+    g.beginPath(); g.moveTo(-14, 0); g.lineTo(0, -80 - Math.random() * 40); g.lineTo(14, 0); g.fill();
   }
-  const r = g.createRadialGradient(0, 0, 0, 0, 0, 60);
-  r.addColorStop(0, 'rgba(255,255,240,1)'); r.addColorStop(0.4, 'rgba(255,200,90,.8)'); r.addColorStop(1, 'rgba(255,120,30,0)');
-  g.fillStyle = r; g.beginPath(); g.arc(0, 0, 60, 0, Math.PI * 2); g.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const core = g.createRadialGradient(0, 0, 0, 0, 0, 60);
+  core.addColorStop(0, 'rgba(255,255,240,1)');
+  core.addColorStop(0.4, 'rgba(255,200,90,.8)');
+  core.addColorStop(1, 'rgba(255,120,30,0)');
+  g.fillStyle = core;
+  g.beginPath(); g.arc(0, 0, 60, 0, Math.PI * 2); g.fill();
+  return toTexture(c);
 }
+
 function dotTexture() {
-  const c = mk(64, 64), g = c.getContext('2d');
-  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,.7)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const c = makeCanvas(64, 64), g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,.7)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
-function floorLabel(text) {
-  const c = mk(256, 128), g = c.getContext('2d');
-  g.fillStyle = 'rgba(255,210,74,.85)'; g.font = `800 84px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 128, 66);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-const TEX = { floor: floorTexture(), wall: wallTexture(), target: targetTexture(), hole: holeTexture(), flash: flashTexture(), dot: dotTexture() };
 
-// ───────────────────────── 粒子 ─────────────────────────
+/** 地上的距离标记文字（5m / 10m）。 */
+function floorLabel(text) {
+  const c = makeCanvas(256, 128), g = c.getContext('2d');
+  g.fillStyle = 'rgba(255,210,74,.85)';
+  g.font = `800 84px ${FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 128, 66);
+  return toTexture(c);
+}
+
+const TEX = {
+  floor: floorTexture(), wall: wallTexture(), target: targetTexture(),
+  hole: holeTexture(), flash: flashTexture(), dot: dotTexture(),
+};
+
+// ═════════════════════════ 5. 粒子 ═════════════════════════
+//
+// 固定大小的环形缓冲：新粒子覆盖最老的粒子，不分配内存。颜色随寿命变暗。
+
 class Particles {
-  constructor(n, size) {
-    this.n = n; this.i = 0;
-    this.pos = new Float32Array(n * 3).fill(-999); this.vel = new Float32Array(n * 3);
-    this.col = new Float32Array(n * 3); this.base = new Float32Array(n * 3);
-    this.life = new Float32Array(n); this.max = new Float32Array(n); this.grav = new Float32Array(n);
+  constructor(capacity, size) {
+    this.n = capacity;
+    this.next = 0;
+    this.pos = new Float32Array(capacity * 3).fill(-999);
+    this.vel = new Float32Array(capacity * 3);
+    this.col = new Float32Array(capacity * 3);
+    this.baseCol = new Float32Array(capacity * 3);
+    this.life = new Float32Array(capacity);
+    this.maxLife = new Float32Array(capacity);
+    this.gravity = new Float32Array(capacity);
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
-    this.mesh = new THREE.Points(this.geo, new THREE.PointsMaterial({ size, map: TEX.dot, vertexColors: true, transparent: true,
-      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+    this.mesh = new THREE.Points(this.geo, new THREE.PointsMaterial({
+      size, map: TEX.dot, vertexColors: true, transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+    }));
     this.mesh.frustumCulled = false;
   }
-  emit(p, count, o = {}) {
-    const [r, g, b] = o.color ?? [1, 0.6, 0.2];
+
+  /**
+   * 从点 p 向随机方向喷出 count 个粒子。
+   * opts: color [r,g,b], speed, dir 偏向的方向（比如墙面法线）, up 额外向上速度, life 寿命, gravity
+   */
+  emit(p, count, opts = {}) {
+    const [r, g, b] = opts.color ?? [1, 0.6, 0.2];
     for (let k = 0; k < count; k++) {
-      const i = this.i; this.i = (this.i + 1) % this.n;
+      const i = this.next;
+      this.next = (this.next + 1) % this.n;
       this.pos.set([p.x, p.y, p.z], i * 3);
+      // 随机方向
       let vx = Math.random() * 2 - 1, vy = Math.random() * 2 - 1, vz = Math.random() * 2 - 1;
-      const l = Math.hypot(vx, vy, vz) || 1, s = (o.speed ?? 3) * (0.4 + Math.random() * 0.8);
-      vx = vx / l * s; vy = vy / l * s; vz = vz / l * s;
-      if (o.dir) { vx += o.dir.x * s * 1.2; vy += o.dir.y * s * 1.2; vz += o.dir.z * s * 1.2; }
-      this.vel.set([vx, vy + (o.up ?? 1), vz], i * 3);
-      const life = (o.life ?? 0.45) * (0.6 + Math.random() * 0.6);
-      this.life[i] = this.max[i] = life; this.grav[i] = o.gravity ?? 9;
-      this.base.set([r, g, b], i * 3);
+      const len = Math.hypot(vx, vy, vz) || 1;
+      const speed = (opts.speed ?? 3) * (0.4 + Math.random() * 0.8);
+      vx = vx / len * speed;
+      vy = vy / len * speed;
+      vz = vz / len * speed;
+      if (opts.dir) {
+        vx += opts.dir.x * speed * 1.2;
+        vy += opts.dir.y * speed * 1.2;
+        vz += opts.dir.z * speed * 1.2;
+      }
+      this.vel.set([vx, vy + (opts.up ?? 1), vz], i * 3);
+      const life = (opts.life ?? 0.45) * (0.6 + Math.random() * 0.6);
+      this.life[i] = this.maxLife[i] = life;
+      this.gravity[i] = opts.gravity ?? 9;
+      this.baseCol.set([r, g, b], i * 3);
     }
   }
+
   update(dt) {
+    const drag = Math.exp(-2.5 * dt);
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) continue;
+      const i3 = i * 3;
       this.life[i] -= dt;
-      if (this.life[i] <= 0) { this.pos[i * 3 + 1] = -999; this.col.fill(0, i * 3, i * 3 + 3); continue; }
-      this.vel[i * 3 + 1] -= this.grav[i] * dt;
-      const d = Math.exp(-2.5 * dt);
-      for (let a = 0; a < 3; a++) { if (a !== 1) this.vel[i * 3 + a] *= d; this.pos[i * 3 + a] += this.vel[i * 3 + a] * dt; }
-      if (this.pos[i * 3 + 1] < 0.01) { this.pos[i * 3 + 1] = 0.01; this.vel[i * 3 + 1] *= -0.3; }
-      const f = this.life[i] / this.max[i];
-      for (let a = 0; a < 3; a++) this.col[i * 3 + a] = this.base[i * 3 + a] * f;
+      if (this.life[i] <= 0) {
+        this.pos[i3 + 1] = -999;
+        this.col.fill(0, i3, i3 + 3);
+        continue;
+      }
+      this.vel[i3 + 1] -= this.gravity[i] * dt;
+      for (let a = 0; a < 3; a++) {
+        if (a !== 1) this.vel[i3 + a] *= drag;   // 只有水平方向有空气阻力
+        this.pos[i3 + a] += this.vel[i3 + a] * dt;
+      }
+      if (this.pos[i3 + 1] < 0.01) {             // 落地弹一下
+        this.pos[i3 + 1] = 0.01;
+        this.vel[i3 + 1] *= -0.3;
+      }
+      const fade = this.life[i] / this.maxLife[i];
+      for (let a = 0; a < 3; a++) this.col[i3 + a] = this.baseCol[i3 + a] * fade;
     }
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.color.needsUpdate = true;
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
   }
-  clear() { this.life.fill(0); this.pos.fill(-999); this.col.fill(0); this.update(0); }
+
+  clear() {
+    this.life.fill(0);
+    this.pos.fill(-999);
+    this.col.fill(0);
+    this.update(0);
+  }
 }
 
-// ───────────────────────── 靶人（训练机器人）─────────────────────────
-const spring = (s, k, c, dt) => { s.v += (-k * s.p - c * s.v) * dt; s.p += s.v * dt; };
+// ═════════════════════════ 6. 靶人 ═════════════════════════
+//
+// 外观是一堆简单几何体；射线判定用的是另外一套看不见的碰撞盒（略大一点，头部大 15%），
+// 每个碰撞盒的 userData.zone 记着它是哪个部位。
+
+const HITBOX_MAT = new THREE.MeshBasicMaterial({ visible: false });
 
 class Dummy {
-  constructor(ghost = false) {
-    this.ghost = ghost;
-    const mat = (c, o = {}) => ghost
-      ? new THREE.MeshBasicMaterial({ color: 0x58b8ff, transparent: true, opacity: 0.22, depthWrite: false })
-      : new THREE.MeshStandardMaterial({ color: c, roughness: o.r ?? 0.5, metalness: o.m ?? 0.35, emissive: o.e ?? 0x000000, emissiveIntensity: o.ei ?? 1 });
-    this.mBody = mat(0x68708a); this.mDark = mat(0x23272f, { r: 0.75 }); this.mAcc = mat(0xff5a36, { e: 0x601505 });
-    this.mVisor = mat(0x0c0f14, { e: 0x4fd2ff, ei: 2.4, r: 0.2 });
-    this.mats = [this.mBody, this.mDark, this.mAcc, this.mVisor];
+  constructor() {
+    const mat = (color, o = {}) => new THREE.MeshStandardMaterial({
+      color, roughness: o.r ?? 0.5, metalness: o.m ?? 0.35, emissive: o.e ?? 0x000000, emissiveIntensity: o.ei ?? 1,
+    });
+    this.mBody = mat(0x68708a);
+    const mDark = mat(0x23272f, { r: 0.75 });
+    const mAcc = mat(0xff5a36, { e: 0x601505 });
+    const mVisor = mat(0x0c0f14, { e: 0x4fd2ff, ei: 2.4, r: 0.2 });
     this.hitboxes = [];
-    const M = (geo, m, parent, x = 0, y = 0, z = 0) => {
-      const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = !ghost; parent.add(o); return o;
+
+    // 加一个看得见的零件
+    const part = (geo, m, parent, x = 0, y = 0, z = 0) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      parent.add(o);
+      return o;
     };
-    const HB = (geo, zone, parent, x = 0, y = 0, z = 0) => {
-      if (ghost) return;
-      const o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ZONES[zone].color, wireframe: true, transparent: true,
-        opacity: 0.95, depthTest: false }));
-      o.position.set(x, y, z); o.renderOrder = 10; o.visible = false; o.userData.zone = zone;
-      parent.add(o); this.hitboxes.push(o); return o;
+    // 加一个看不见的碰撞盒
+    const hitbox = (geo, zone, parent, x = 0, y = 0, z = 0) => {
+      const o = new THREE.Mesh(geo, HITBOX_MAT);
+      o.position.set(x, y, z);
+      o.visible = false;
+      o.userData.zone = zone;
+      parent.add(o);
+      this.hitboxes.push(o);
     };
+
+    // 层级：root（位置）→ pivot（倒地时绕脚转）→ legs / torso → head / arms
     const root = this.root = new THREE.Group();
-    if (!ghost) {
-      M(new THREE.CylinderGeometry(0.34, 0.38, 0.05, 28), this.mDark, root, 0, 0.025, 0).receiveShadow = true;
-    }
-    const pivot = this.pivot = new THREE.Group(); root.add(pivot);
-    this.legs = [-1, 1].map(s => {
-      const g = new THREE.Group(); g.position.set(s * 0.1, 0.9, 0); pivot.add(g);
-      M(new THREE.CapsuleGeometry(0.075, 0.7, 6, 14), this.mBody, g, 0, -0.45, 0);
-      M(new THREE.BoxGeometry(0.15, 0.05, 0.05), this.mAcc, g, 0, -0.32, 0.07);
-      HB(new THREE.CapsuleGeometry(0.095, 0.72, 2, 8), 'leg', g, 0, -0.45, 0);
+    part(new THREE.CylinderGeometry(0.34, 0.38, 0.05, 28), mDark, root, 0, 0.025, 0).receiveShadow = true;   // 底座
+    const pivot = this.pivot = new THREE.Group();
+    root.add(pivot);
+
+    this.legs = [-1, 1].map(side => {
+      const g = new THREE.Group();
+      g.position.set(side * 0.1, 0.9, 0);
+      pivot.add(g);
+      part(new THREE.CapsuleGeometry(0.075, 0.7, 6, 14), this.mBody, g, 0, -0.45, 0);
+      part(new THREE.BoxGeometry(0.15, 0.05, 0.05), mAcc, g, 0, -0.32, 0.07);
+      hitbox(new THREE.CapsuleGeometry(0.095, 0.72, 2, 8), 'leg', g, 0, -0.45, 0);
       return g;
     });
-    const torso = this.torso = new THREE.Group(); torso.position.set(0, 0.9, 0); pivot.add(torso);
-    M(new THREE.CapsuleGeometry(0.18, 0.3, 8, 18), this.mBody, torso, 0, 0.32, 0).scale.set(1.1, 1, 0.8);
-    M(new THREE.BoxGeometry(0.3, 0.2, 0.06), this.mDark, torso, 0, 0.4, 0.13);
-    M(new THREE.BoxGeometry(0.26, 0.035, 0.02), this.mAcc, torso, 0, 0.32, 0.165);
-    M(new THREE.CylinderGeometry(0.17, 0.15, 0.1, 18), this.mDark, torso, 0, 0.02, 0);
-    HB(new THREE.CapsuleGeometry(0.21, 0.32, 2, 10), 'body', torso, 0, 0.32, 0);
-    const head = this.head = new THREE.Group(); head.position.set(0, 0.66, 0); torso.add(head);
-    M(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 12), this.mDark, head, 0, 0.0, 0);
-    M(new THREE.SphereGeometry(0.12, 28, 20), this.mBody, head, 0, 0.1, 0);
-    M(new THREE.BoxGeometry(0.17, 0.045, 0.07), this.mVisor, head, 0, 0.115, 0.085);
-    M(new THREE.BoxGeometry(0.02, 0.06, 0.02), this.mAcc, head, 0, 0.22, 0);
-    HB(new THREE.SphereGeometry(0.12 * 1.15, 14, 10), 'head', head, 0, 0.1, 0);
-    this.headCenter = new THREE.Object3D(); this.headCenter.position.set(0, 0.1, 0); head.add(this.headCenter);
-    this.arms = [-1, 1].map(s => {
-      const g = new THREE.Group(); g.position.set(s * 0.27, 0.55, 0); torso.add(g);
-      M(new THREE.SphereGeometry(0.075, 14, 10), this.mDark, g, 0, 0, 0);
-      M(new THREE.CapsuleGeometry(0.055, 0.48, 6, 12), this.mBody, g, 0, -0.3, 0);
-      HB(new THREE.CapsuleGeometry(0.072, 0.5, 2, 8), 'arm', g, 0, -0.3, 0);
-      g.rotation.z = s * 0.12;
+
+    const torso = this.torso = new THREE.Group();
+    torso.position.set(0, 0.9, 0);
+    pivot.add(torso);
+    part(new THREE.CapsuleGeometry(0.18, 0.3, 8, 18), this.mBody, torso, 0, 0.32, 0).scale.set(1.1, 1, 0.8);
+    part(new THREE.BoxGeometry(0.3, 0.2, 0.06), mDark, torso, 0, 0.4, 0.13);
+    part(new THREE.BoxGeometry(0.26, 0.035, 0.02), mAcc, torso, 0, 0.32, 0.165);
+    part(new THREE.CylinderGeometry(0.17, 0.15, 0.1, 18), mDark, torso, 0, 0.02, 0);
+    hitbox(new THREE.CapsuleGeometry(0.21, 0.32, 2, 10), 'body', torso, 0, 0.32, 0);
+
+    const head = this.head = new THREE.Group();
+    head.position.set(0, 0.66, 0);
+    torso.add(head);
+    part(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 12), mDark, head, 0, 0, 0);       // 脖子
+    part(new THREE.SphereGeometry(0.12, 28, 20), this.mBody, head, 0, 0.1, 0);
+    part(new THREE.BoxGeometry(0.17, 0.045, 0.07), mVisor, head, 0, 0.115, 0.085);      // 发光面罩
+    part(new THREE.BoxGeometry(0.02, 0.06, 0.02), mAcc, head, 0, 0.22, 0);              // 天线
+    hitbox(new THREE.SphereGeometry(0.12 * 1.15, 14, 10), 'head', head, 0, 0.1, 0);    // 比头大 15%
+
+    this.arms = [-1, 1].map(side => {
+      const g = new THREE.Group();
+      g.position.set(side * 0.27, 0.55, 0);
+      torso.add(g);
+      part(new THREE.SphereGeometry(0.075, 14, 10), mDark, g, 0, 0, 0);
+      part(new THREE.CapsuleGeometry(0.055, 0.48, 6, 12), this.mBody, g, 0, -0.3, 0);
+      hitbox(new THREE.CapsuleGeometry(0.072, 0.5, 2, 8), 'arm', g, 0, -0.3, 0);
+      g.rotation.z = side * 0.12;
       return g;
     });
+
     this.reset();
   }
+
   reset() {
-    this.hp = 100; this.alive = true; this.state = 'up';
-    this.flinch = { p: 0, v: 0 }; this.twist = { p: 0, v: 0 }; this.headJ = { p: 0, v: 0 }; this.armF = { p: 0, v: 0 };
-    this.phi = 0; this.w = 0; this.respawnT = 0; this.flashT = 0; this.spawnT = 1;
-    this.root.visible = true; this.pivot.rotation.set(0, 0, 0); this.pivot.position.set(0, 0, 0);
+    this.hp = 100;
+    this.alive = true;
+    this.state = 'up';                     // up 站着 / fall 正在倒 / down 倒在地上
+    // 受击弹簧：身体后仰、扭转、头部后甩、手臂甩动
+    this.flinch = { p: 0, v: 0 };
+    this.twist = { p: 0, v: 0 };
+    this.headJ = { p: 0, v: 0 };
+    this.armF = { p: 0, v: 0 };
+    this.phi = 0;                          // 倒地角度
+    this.w = 0;                            // 倒地角速度
+    this.flashT = 0;                       // 受击白闪
+    this.spawnT = 1;                       // 出生动画进度 0→1
+    this.root.visible = true;
+    this.pivot.rotation.set(0, 0, 0);
+    this.pivot.position.set(0, 0, 0);
     this.legs.forEach(l => l.rotation.x = 0);
   }
-  setXray(on) {
-    if (this.ghost || this.xray === on) return;
-    this.xray = on;
-    for (const m of this.mats) { m.transparent = on; m.opacity = on ? 0.28 : 1; m.depthWrite = !on; m.needsUpdate = true; }
-    for (const h of this.hitboxes) h.visible = on;
-  }
-  impact(zone, dir, juice) {
-    if (!juice) return;
+
+  /** 受击：按部位给弹簧一个冲量。dir 是子弹方向，决定往哪边扭。 */
+  impact(zone, dir) {
     const side = Math.sign(dir.x || 0.01);
-    if (zone === 'head') { this.headJ.v += 16; this.flinch.v += 2.2; this.twist.v += side * 1.5; }
-    else if (zone === 'leg') { this.flinch.v += 1.2; this.twist.v += side * 1.2; }
-    else { this.flinch.v += 3.4; this.twist.v += side * 3.2; this.armF.v += 5; }
+    if (zone === 'head') {
+      this.headJ.v += 16;
+      this.flinch.v += 2.2;
+      this.twist.v += side * 1.5;
+    } else if (zone === 'leg') {
+      this.flinch.v += 1.2;
+      this.twist.v += side * 1.2;
+    } else {
+      this.flinch.v += 3.4;
+      this.twist.v += side * 3.2;
+      this.armF.v += 5;
+    }
     this.flashT = 0.08;
   }
-  die(rag, zone, respawn) {
-    this.alive = false; this.respawnT = respawn;
-    if (rag) { this.state = 'fall'; this.phi = 0.02; this.w = zone === 'head' ? 3.0 : 2.3; }
-    else { this.state = 'gone'; this.root.visible = false; }
+
+  /** 死亡：像一块板一样往后倒，爆头倒得更快。 */
+  die(zone) {
+    this.alive = false;
+    this.state = 'fall';
+    this.phi = 0.02;
+    this.w = zone === 'head' ? 3.0 : 2.3;
   }
+
   update(dt) {
-    spring(this.flinch, 120, 11, dt); spring(this.twist, 110, 10, dt); spring(this.headJ, 160, 9, dt); spring(this.armF, 90, 8, dt);
+    spring(this.flinch, 120, 11, dt);
+    spring(this.twist, 110, 10, dt);
+    spring(this.headJ, 160, 9, dt);
+    spring(this.armF, 90, 8, dt);
+
     if (this.state === 'fall' || this.state === 'down') {
       if (this.state === 'fall') {
-        this.w += 7.5 * Math.sin(this.phi) * dt; this.phi += this.w * dt;
+        // 倒下的板：重力让角速度越来越快；碰到地面反弹一点，弹不动了就停
+        this.w += 7.5 * Math.sin(this.phi) * dt;
+        this.phi += this.w * dt;
         const lim = Math.PI / 2 - 0.06;
-        if (this.phi >= lim) { this.phi = lim; this.w = -this.w * 0.28; if (Math.abs(this.w) < 0.35) { this.state = 'down'; this.w = 0; } }
+        if (this.phi >= lim) {
+          this.phi = lim;
+          this.w = -this.w * 0.28;
+          if (Math.abs(this.w) < 0.35) {
+            this.state = 'down';
+            this.w = 0;
+          }
+        }
       }
       const pr = clamp01(this.phi / (Math.PI / 2));
-      this.pivot.rotation.x = -this.phi; this.pivot.position.y = 0.16 * Math.sin(this.phi);
-      this.arms.forEach((a, i) => { a.rotation.x = 0.25 * pr - 0.6 * Math.sin(this.phi * 2) * (1 - pr); a.rotation.z = (i ? 1 : -1) * (0.12 + 0.7 * pr); });
+      this.pivot.rotation.x = -this.phi;
+      this.pivot.position.y = 0.16 * Math.sin(this.phi);
+      this.arms.forEach((a, i) => {
+        a.rotation.x = 0.25 * pr - 0.6 * Math.sin(this.phi * 2) * (1 - pr);
+        a.rotation.z = (i ? 1 : -1) * (0.12 + 0.7 * pr);
+      });
       this.legs.forEach((l, i) => l.rotation.x = 0.25 * pr * (i ? 1 : 0.6));
       this.head.rotation.x = -0.55 * pr - this.headJ.p * 0.06;
       this.torso.rotation.set(0, 0, 0);
-    } else if (this.state === 'up') {
-      this.torso.rotation.x = -this.flinch.p * 0.06; this.torso.rotation.y = this.twist.p * 0.05;
+    } else {
+      this.torso.rotation.x = -this.flinch.p * 0.06;
+      this.torso.rotation.y = this.twist.p * 0.05;
       this.head.rotation.x = -this.headJ.p * 0.06;
-      this.arms.forEach((a, i) => { a.rotation.x = -this.armF.p * 0.05; a.rotation.z = (i ? 1 : -1) * 0.12; });
+      this.arms.forEach((a, i) => {
+        a.rotation.x = -this.armF.p * 0.05;
+        a.rotation.z = (i ? 1 : -1) * 0.12;
+      });
     }
-    if (!this.alive && this.respawnT > 0) {
-      this.respawnT -= dt;
-      if (this.respawnT <= 0) { this.reset(); this.spawnT = 0; }
+
+    // 出生：从地里“弹”出来
+    if (this.spawnT < 1) {
+      this.spawnT = Math.min(1, this.spawnT + dt / 0.28);
+      this.root.scale.set(1, Math.max(0.01, easeBack(this.spawnT)), 1);
+    } else {
+      this.root.scale.set(1, 1, 1);
     }
-    if (this.spawnT < 1) { this.spawnT = Math.min(1, this.spawnT + dt / 0.28); const s = easeBack(this.spawnT); this.root.scale.set(1, Math.max(0.01, s), 1); }
-    else this.root.scale.set(1, 1, 1);
-    if (!this.ghost) {
-      this.flashT = Math.max(0, this.flashT - Math.max(dt, app.realDt * 0.5));
-      const f = this.flashT > 0 ? 1 : 0;
-      this.mBody.emissive.setRGB(f * 0.9, f * 0.9, f * 0.9);
-    }
-  }
-  zoneCenter(zone, out = new THREE.Vector3()) {
-    const hb = this.hitboxes.find(h => h.userData.zone === zone && (zone !== 'leg' && zone !== 'arm' || h.parent === (zone === 'leg' ? this.legs[1] : this.arms[0])));
-    return hb ? hb.getWorldPosition(out) : out.set(0, 1, DUMMY_Z);
+
+    // 受击白闪。击杀停顿时 dt = 0，所以按真实时间也扣一点，保证闪一下就灭
+    this.flashT = Math.max(0, this.flashT - Math.max(dt, app.realDt * 0.5));
+    const f = this.flashT > 0 ? 0.9 : 0;
+    this.mBody.emissive.setRGB(f, f, f);
   }
 }
 
-// ───────────────────────── 渲染器 ─────────────────────────
-const glCanvas = mk(W, H);
-const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, preserveDrawingBuffer: true });
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// ═════════════════════════ 7. 靶场 ═════════════════════════
+//
+// WebGL 先画到一张离屏 canvas，再和 2D 叠加层一起合成到页面上的 #out。
+
+const glCanvas = makeCanvas(W, H);
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
-renderer.setScissorTest(true);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
 const out = document.getElementById('out');
 const ctx = out.getContext('2d');
 
-const CAMS = {
-  over:  { pos: new THREE.Vector3(0.9, 2.1, 2.2), look: new THREE.Vector3(0, 1.3, -3.5), fov: 55 },
-  side:  { pos: new THREE.Vector3(9.5, 1.9, 2.2),   look: new THREE.Vector3(0, 1.25, -3.8), fov: 52 },
-  close: { pos: new THREE.Vector3(1.15, 1.35, -4.4), look: new THREE.Vector3(0, 1.0, -7), fov: 44 },
-  head:  { pos: new THREE.Vector3(0.04, 2.5, -6.45), look: new THREE.Vector3(0.04, 1.66, -7.02), fov: 34 },
-};
 const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
 const UP = new THREE.Vector3(0, 1, 0);
-function placeSeg(mesh, a, b, r) {
+const raycaster = new THREE.Raycaster();
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+
+/** 把一根单位圆柱摆成从 a 到 b、半径 r 的线段（用来画弹光）。 */
+function placeSegment(mesh, a, b, r) {
   const d = b.clone().sub(a), len = d.length();
   mesh.position.copy(a).addScaledVector(d, 0.5);
   mesh.quaternion.setFromUnitVectors(UP, d.normalize());
   mesh.scale.set(r, Math.max(1e-4, len), r);
 }
-const raycaster = new THREE.Raycaster();
-const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 
-// ───────────────────────── 世界（一个完整场景；分屏时两个）─────────────────────────
-class World {
-  constructor(juice, label) {
-    this.juice = juice; this.label = label;
+class Range {
+  constructor() {
     const s = this.scene = new THREE.Scene();
     s.background = new THREE.Color(0x0b0d12);
     s.fog = new THREE.Fog(0x0b0d12, 14, 30);
     this.camera = new THREE.PerspectiveCamera(FOV_HIP, W / H, 0.01, 100);
-    this.camPrev = null; this.camBlend = 1;
 
-    // 灯光
-    s.add(new THREE.HemisphereLight(0xb8c8ff, 0x2a2018, 0.55));
-    const key = new THREE.DirectionalLight(0xfff1e0, 1.6);
-    key.position.set(2.5, 8, 1); key.target.position.set(0, 0, -7);
-    key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
-    Object.assign(key.shadow.camera, { left: -5, right: 5, top: 10, bottom: -10, near: 1, far: 25 });
-    key.shadow.bias = -0.0004;
-    s.add(key, key.target);
-    const spotD = new THREE.SpotLight(0xffe2c4, 60, 14, 0.5, 0.55, 2);
-    spotD.position.set(0, 5, -5.5); spotD.target.position.set(0, 0.9, -7); s.add(spotD, spotD.target);
-    const spotB = new THREE.SpotLight(0xfff4e6, 50, 14, 0.45, 0.6, 2);
-    spotB.position.set(0, 5, -9.5); spotB.target.position.set(0, 1.5, -12); s.add(spotB, spotB.target);
+    this.solids = [];          // 子弹打得到的静态物体（墙、地、靶纸、隔板）
+    this.buildLights();
+    this.buildRoom();
 
-    // 靶场
-    this.static = []; this.nearProps = [];
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 34), new THREE.MeshStandardMaterial({ map: TEX.floor, roughness: 0.9, metalness: 0.05 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -10); floor.receiveShadow = true; s.add(floor); this.static.push(floor);
-    const wallMat = new THREE.MeshStandardMaterial({ map: TEX.wall, roughness: 0.85, metalness: 0.05 });
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), wallMat);
-    back.position.set(0, 3, WALL_Z); back.receiveShadow = true; s.add(back); this.static.push(back);
-    for (const sx of [-1, 1]) {
-      const sw = new THREE.Mesh(new THREE.PlaneGeometry(34, 6), wallMat.clone());
-      sw.material.map = TEX.wall.clone(); sw.material.map.repeat.set(8, 2); sw.material.map.needsUpdate = true;
-      sw.rotation.y = -sx * Math.PI / 2; sw.position.set(sx * 3.4, 3, -10); sw.receiveShadow = true; s.add(sw); this.static.push(sw);
-      // 隔板（让纵深更强）
-      for (let z = -2; z >= -11; z -= 3) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.2, 0.25), new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.7 }));
-        p.position.set(sx * 3.2, 1.6, z); p.castShadow = p.receiveShadow = true; s.add(p); this.static.push(p);
-        if (sx > 0) this.nearProps.push(p);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.6, 0.04), new THREE.MeshBasicMaterial({ color: 0xff5a36 }));
-        strip.position.set(sx * 3.06, 1.6, z + 0.13); s.add(strip);
-        if (sx > 0) this.nearProps.push(strip);
-      }
-    }
-    // 顶灯条
-    for (let z = -1.5; z >= -11.5; z -= 2.5) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.12), new THREE.MeshBasicMaterial({ color: 0xfff3e0 }));
-      l.position.set(0, 4.0, z); s.add(l);
-    }
-    // 地面黄线 + 距离标记
-    for (const sx of [-1, 1]) {
-      const ln = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 30), new THREE.MeshBasicMaterial({ color: 0xd9a92e }));
-      ln.rotation.x = -Math.PI / 2; ln.position.set(sx * 1.9, 0.003, -12); s.add(ln);
-    }
-    for (const [d, z] of [['5m', -5], ['10m', -10]]) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.4), new THREE.MeshBasicMaterial({ map: floorLabel(d), transparent: true, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2; m.position.set(-1.35, 0.004, z); s.add(m);
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.04), new THREE.MeshBasicMaterial({ color: 0xd9a92e }));
-      bar.rotation.x = -Math.PI / 2; bar.position.set(0, 0.003, z); s.add(bar);
-    }
-    // 靶纸
-    this.board = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.6), new THREE.MeshStandardMaterial({ map: TEX.target, roughness: 0.95 }));
-    this.board.position.set(0, 1.5, WALL_Z + 0.01); this.board.receiveShadow = true; s.add(this.board); this.static.push(this.board);
+    this.dummy = new Dummy();
+    s.add(this.dummy.root);
 
-    // 靶人 + 服务器幽灵
-    this.dummy = new Dummy(); this.dummy.root.position.set(0, 0, DUMMY_Z); s.add(this.dummy.root);
-    this.ghost = new Dummy(true); this.ghost.root.position.set(0, 0, DUMMY_Z); this.ghost.root.visible = false; s.add(this.ghost.root);
-
-    // 玩家（只在第三人称机位里显示）
-    this.player = new THREE.Group();
-    const pm = new THREE.MeshStandardMaterial({ color: 0x9aa6c0, transparent: true, opacity: 0.16, depthWrite: false, roughness: 0.6 });
-    const ph = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), pm); ph.position.copy(EYE).add(new THREE.Vector3(0, 0.02, 0.06));
-    const pb = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.75, 6, 14), pm); pb.position.set(0, 0.95, 0.12);
-    this.eyeDot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff4d4d }));
-    this.eyeDot.position.copy(EYE);
-    this.player.add(ph, pb, this.eyeDot); s.add(this.player);
-
-    // 枪（挂在“视角”上）
-    this.rig = new THREE.Object3D(); this.rig.rotation.order = 'YXZ'; s.add(this.rig);
-    this.gun = this.buildGun(); this.rig.add(this.gun);
+    // 枪挂在 rig 上，rig 跟着视角转
+    this.rig = new THREE.Object3D();
+    this.rig.rotation.order = 'YXZ';
+    s.add(this.rig);
+    this.gun = this.buildGun();
+    this.rig.add(this.gun);
 
     // 特效
-    this.sparks = new Particles(600, 0.05); s.add(this.sparks.mesh);
-    this.dust = new Particles(300, 0.09); this.dust.mesh.material.blending = THREE.NormalBlending; s.add(this.dust.mesh);
-    this.holes = []; this.holeMat = new THREE.MeshBasicMaterial({ map: TEX.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    this.sparks = new Particles(600, 0.05);
+    s.add(this.sparks.mesh);
+    this.dust = new Particles(300, 0.09);
+    this.dust.mesh.material.blending = THREE.NormalBlending;
+    s.add(this.dust.mesh);
+    this.holes = [];
+    this.holeMat = new THREE.MeshBasicMaterial({
+      map: TEX.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+    });
     this.holeGeo = new THREE.PlaneGeometry(0.075, 0.075);
-    this.fx = new THREE.Group(); s.add(this.fx);
-    this.lines = []; this.tracers = []; this.shells = []; this.projs = [];
+    this.fx = new THREE.Group();
+    s.add(this.fx);
+    this.tracers = [];
+    this.shells = [];
     this.shellGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.028, 8);
     this.shellMat = new THREE.MeshStandardMaterial({ color: 0xd8a64a, metalness: 0.9, roughness: 0.3 });
 
-    this.freeze = 0; this.flashT = 0;
-    this.hm = null; this.nums = []; this.feed = null; this.calc = null;
+    this.freeze = 0;           // 击杀停顿剩余时间
+    this.flashT = 0;           // 枪口火光剩余时间
+    this.hitMarker = null;     // 准星上的命中“×”
+    this.damageNums = [];
+    this.killFeed = null;
   }
 
+  buildLights() {
+    const s = this.scene;
+    s.add(new THREE.HemisphereLight(0xb8c8ff, 0x2a2018, 0.55));
+    const key = new THREE.DirectionalLight(0xfff1e0, 1.6);
+    key.position.set(2.5, 8, 1);
+    key.target.position.set(0, 0, -7);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -5, right: 5, top: 10, bottom: -10, near: 1, far: 25 });
+    key.shadow.bias = -0.0004;
+    s.add(key, key.target);
+    // 两盏聚光灯：一盏打靶人，一盏打靶纸
+    const spotDummy = new THREE.SpotLight(0xffe2c4, 60, 14, 0.5, 0.55, 2);
+    spotDummy.position.set(0, 5, -5.5);
+    spotDummy.target.position.set(0, 0.9, -7);
+    s.add(spotDummy, spotDummy.target);
+    const spotBoard = new THREE.SpotLight(0xfff4e6, 50, 14, 0.45, 0.6, 2);
+    spotBoard.position.set(0, 5, -9.5);
+    spotBoard.target.position.set(0, 1.5, -12);
+    s.add(spotBoard, spotBoard.target);
+  }
+
+  /** 靶道：地板、三面墙、隔板、顶灯、黄线和距离标记、靶纸。 */
+  buildRoom() {
+    const s = this.scene;
+    const solid = mesh => { s.add(mesh); this.solids.push(mesh); return mesh; };
+
+    const floor = solid(new THREE.Mesh(new THREE.PlaneGeometry(8, 34),
+      new THREE.MeshStandardMaterial({ map: TEX.floor, roughness: 0.9, metalness: 0.05 })));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -10);
+    floor.receiveShadow = true;
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: TEX.wall, roughness: 0.85, metalness: 0.05 });
+    const back = solid(new THREE.Mesh(new THREE.PlaneGeometry(8, 6), wallMat));
+    back.position.set(0, 3, WALL_Z);
+    back.receiveShadow = true;
+
+    for (const side of [-1, 1]) {
+      const wall = solid(new THREE.Mesh(new THREE.PlaneGeometry(34, 6), wallMat.clone()));
+      wall.material.map = TEX.wall.clone();
+      wall.material.map.repeat.set(8, 2);
+      wall.material.map.needsUpdate = true;
+      wall.rotation.y = -side * Math.PI / 2;
+      wall.position.set(side * 3.4, 3, -10);
+      wall.receiveShadow = true;
+      // 隔板柱 + 橙色灯条，让纵深感更强
+      for (let z = -2; z >= -11; z -= 3) {
+        const post = solid(new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.2, 0.25),
+          new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.7 })));
+        post.position.set(side * 3.2, 1.6, z);
+        post.castShadow = post.receiveShadow = true;
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.6, 0.04), new THREE.MeshBasicMaterial({ color: 0xff5a36 }));
+        strip.position.set(side * 3.06, 1.6, z + 0.13);
+        s.add(strip);
+      }
+    }
+
+    for (let z = -1.5; z >= -11.5; z -= 2.5) {   // 顶灯条
+      const light = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.12), new THREE.MeshBasicMaterial({ color: 0xfff3e0 }));
+      light.position.set(0, 4.0, z);
+      s.add(light);
+    }
+
+    for (const side of [-1, 1]) {                 // 地面两条黄线
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 30), new THREE.MeshBasicMaterial({ color: 0xd9a92e }));
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(side * 1.9, 0.003, -12);
+      s.add(line);
+    }
+    for (const [label, z] of [['5m', -5], ['10m', -10]]) {
+      const text = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.4),
+        new THREE.MeshBasicMaterial({ map: floorLabel(label), transparent: true, depthWrite: false }));
+      text.rotation.x = -Math.PI / 2;
+      text.position.set(-1.35, 0.004, z);
+      s.add(text);
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.04), new THREE.MeshBasicMaterial({ color: 0xd9a92e }));
+      bar.rotation.x = -Math.PI / 2;
+      bar.position.set(0, 0.003, z);
+      s.add(bar);
+    }
+
+    const board = solid(new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.6),
+      new THREE.MeshStandardMaterial({ map: TEX.target, roughness: 0.95 })));
+    board.position.set(0, 1.5, WALL_Z + 0.01);
+    board.receiveShadow = true;
+  }
+
+  /** 一把用方块拼出来的步枪。muzzle = 枪口，port = 抛壳口。 */
   buildGun() {
     const g = new THREE.Group();
     const dark = new THREE.MeshStandardMaterial({ color: 0x2a2e36, metalness: 0.6, roughness: 0.38 });
     const mid = new THREE.MeshStandardMaterial({ color: 0x3e4552, metalness: 0.5, roughness: 0.45 });
     const acc = new THREE.MeshStandardMaterial({ color: 0xff5a36, metalness: 0.3, roughness: 0.4, emissive: 0x3a0b02 });
-    const B = (w, h, d, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.x = rx; g.add(o); return o; };
-    B(0.046, 0.07, 0.3, dark, 0, 0, 0);
-    B(0.03, 0.012, 0.28, mid, 0, 0.041, -0.01);
-    B(0.052, 0.062, 0.22, mid, 0, -0.004, -0.25);
-    B(0.054, 0.012, 0.16, acc, 0, 0.022, -0.26);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.18, 12), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.008, -0.44); g.add(barrel);
-    const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.055, 12), dark); brake.rotation.x = Math.PI / 2; brake.position.set(0, 0.008, -0.55); g.add(brake);
-    B(0.036, 0.13, 0.06, dark, 0, -0.09, -0.07, 0.22);
-    B(0.036, 0.1, 0.045, mid, 0, -0.08, 0.1, -0.3);
-    B(0.042, 0.07, 0.17, mid, 0, -0.005, 0.23);
-    // 红点镜
-    B(0.036, 0.01, 0.07, dark, 0, 0.052, -0.03);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0025, 8, 32), dark); ring.position.set(0, 0.077, -0.06); g.add(ring);
-    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.008, -0.59); g.add(this.muzzle);
-    this.port = new THREE.Object3D(); this.port.position.set(0.03, 0.02, -0.02); g.add(this.port);
-    // 枪口火光
-    this.flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.flash, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    this.flashSprite.scale.set(0.22, 0.22, 1); this.flashSprite.position.copy(this.muzzle.position).add(new THREE.Vector3(0, 0, -0.04));
-    this.flashSprite.visible = false; g.add(this.flashSprite);
-    this.flashLight = new THREE.PointLight(0xffb060, 0, 6, 2); this.flashLight.position.copy(this.muzzle.position); g.add(this.flashLight);
+    const block = (w, h, d, m, x, y, z, rx = 0) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      o.position.set(x, y, z);
+      o.rotation.x = rx;
+      g.add(o);
+    };
+    const tube = (r, len, z) => {
+      const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), dark);
+      o.rotation.x = Math.PI / 2;
+      o.position.set(0, 0.008, z);
+      g.add(o);
+    };
+    block(0.046, 0.07, 0.3, dark, 0, 0, 0);           // 机匣
+    block(0.03, 0.012, 0.28, mid, 0, 0.041, -0.01);   // 导轨
+    block(0.052, 0.062, 0.22, mid, 0, -0.004, -0.25); // 护木
+    block(0.054, 0.012, 0.16, acc, 0, 0.022, -0.26);
+    tube(0.011, 0.18, -0.44);                         // 枪管
+    tube(0.018, 0.055, -0.55);                        // 制退器
+    block(0.036, 0.13, 0.06, dark, 0, -0.09, -0.07, 0.22);   // 弹匣
+    block(0.036, 0.1, 0.045, mid, 0, -0.08, 0.1, -0.3);      // 握把
+    block(0.042, 0.07, 0.17, mid, 0, -0.005, 0.23);          // 枪托
+    block(0.036, 0.01, 0.07, dark, 0, 0.052, -0.03);         // 红点镜底座
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0025, 8, 32), dark);
+    ring.position.set(0, 0.077, -0.06);
+    g.add(ring);
+
+    this.muzzle = new THREE.Object3D();
+    this.muzzle.position.set(0, 0.008, -0.59);
+    g.add(this.muzzle);
+    this.port = new THREE.Object3D();
+    this.port.position.set(0.03, 0.02, -0.02);
+    g.add(this.port);
+
+    this.flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: TEX.flash, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+    }));
+    this.flashSprite.scale.set(0.22, 0.22, 1);
+    this.flashSprite.position.copy(this.muzzle.position).add(new THREE.Vector3(0, 0, -0.04));
+    this.flashSprite.visible = false;
+    g.add(this.flashSprite);
+    this.flashLight = new THREE.PointLight(0xffb060, 0, 6, 2);   // 开火时照亮周围
+    this.flashLight.position.copy(this.muzzle.position);
+    g.add(this.flashLight);
+
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     return g;
   }
 
-  muzzleWorld(out = new THREE.Vector3()) { this.rig.updateMatrixWorld(true); return this.muzzle.getWorldPosition(out); }
-
-  addSeg(a, b, color, r, life) {
-    const m = new THREE.Mesh(UNIT_CYL, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
-    placeSeg(m, a, b, r); this.fx.add(m);
-    this.lines.push({ m, life, max: life });
-    return m;
+  muzzleWorld(out = new THREE.Vector3()) {
+    this.rig.updateMatrixWorld(true);
+    return this.muzzle.getWorldPosition(out);
   }
 
+  /** 射线判定：从 origin 沿 dir 打出去，返回最近的命中（墙、靶纸或靶人的碰撞盒）。 */
   hitTest(origin, dir, far) {
-    raycaster.set(origin, dir); raycaster.far = far;
-    const targets = [...this.static];
-    if (this.dummy.alive && this.dummy.root.visible) targets.push(...this.dummy.hitboxes);
-    const hits = raycaster.intersectObjects(targets, false);
-    return hits.find(h => h.object !== this.board || this.board.visible) ?? null;
+    raycaster.set(origin, dir);
+    raycaster.far = far;
+    const targets = [...this.solids];
+    if (this.dummy.alive) targets.push(...this.dummy.hitboxes);
+    return raycaster.intersectObjects(targets, false)[0] ?? null;
   }
 
-  shoot(dir, info) {
-    const J = this.juice;
+  /**
+   * 开一枪。子弹是从眼睛（屏幕中心）发出的一条射线，瞬间到达；
+   * 从枪口飞出去的那道光只是画给你看的，不参与判定。
+   */
+  shoot(dir) {
     const muzzle = this.muzzleWorld();
     const hit = this.hitTest(EYE, dir, 80);
     const end = hit ? hit.point.clone() : EYE.clone().addScaledVector(dir, 60);
-    if (J.flash) {
-      this.flashT = 0.045; this.flashSprite.material.rotation = Math.random() * Math.PI;
-      this.ejectShell();
-      this.tracers.push({ a: muzzle.clone(), b: end.clone(), h: 0, m: this.addTracerMesh() });
-    }
-    if (info.sound) Sound.shot(J.sound, J.lowAmmo && app.ammo <= 8);
-    if (app.s.ray) {
-      this.addSeg(EYE, end, 0xff3b3b, 0.007, 4);
-      if (J.flash) this.addSeg(muzzle, end, 0xffd24a, 0.004, 4);
-      this.lastRay = { eye: EYE.clone(), muzzle: muzzle.clone(), end: end.clone() };
-    }
+
+    this.flashT = 0.045;
+    this.flashSprite.material.rotation = Math.random() * Math.PI;
+    this.ejectShell();
+    this.tracers.push({ a: muzzle.clone(), b: end.clone(), head: 0, mesh: this.addTracerMesh() });
+    Sound.shot(app.ammo <= 8);
+
     if (!hit) return;
     const zone = hit.object.userData.zone;
-    if (zone) this.hitDummy(zone, hit.point, dir, info);
-    else this.hitStatic(hit, dir);
+    if (zone) this.hitDummy(zone, hit.point, dir);
+    else this.hitWall(hit, dir);
   }
 
-  hitStatic(hit, dir) {
-    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : dir.clone().negate();
-    const d = new THREE.Mesh(this.holeGeo, this.holeMat);
-    d.position.copy(hit.point).addScaledVector(n, 0.004);
-    d.lookAt(tmpV.copy(hit.point).add(n)); d.rotation.z = Math.random() * 6.28;
-    d.scale.setScalar(0.85 + Math.random() * 0.3);
-    this.scene.add(d); this.holes.push(d);
+  /** 打在墙上：贴一个弹孔，冒点灰和火花。 */
+  hitWall(hit, dir) {
+    const normal = hit.face
+      ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
+      : dir.clone().negate();
+    const hole = new THREE.Mesh(this.holeGeo, this.holeMat);
+    hole.position.copy(hit.point).addScaledVector(normal, 0.004);
+    hole.lookAt(tmpV.copy(hit.point).add(normal));
+    hole.rotation.z = Math.random() * 6.28;
+    hole.scale.setScalar(0.85 + Math.random() * 0.3);
+    this.scene.add(hole);
+    this.holes.push(hole);
     if (this.holes.length > 160) this.scene.remove(this.holes.shift());
-    if (this.juice.flinch) {
-      this.dust.emit(hit.point, 6, { color: [0.55, 0.52, 0.48], speed: 1.2, dir: n, life: 0.6, gravity: 3, up: 0.3 });
-      this.sparks.emit(hit.point, 4, { color: [1, 0.7, 0.3], speed: 2.5, dir: n, life: 0.2 });
-    }
+    this.dust.emit(hit.point, 6, { color: [0.55, 0.52, 0.48], speed: 1.2, dir: normal, life: 0.6, gravity: 3, up: 0.3 });
+    this.sparks.emit(hit.point, 4, { color: [1, 0.7, 0.3], speed: 2.5, dir: normal, life: 0.2 });
   }
 
-  hitDummy(zone, point, dir, info) {
-    const J = this.juice, d = this.dummy, Z = ZONES[zone];
-    const dmg = BASE_DMG * Z.mult;
+  /** 打中靶人：扣血、命中提示、伤害数字、受击晃动；死了就击杀停顿 + 倒地。 */
+  hitDummy(zone, point, dir) {
+    const d = this.dummy;
+    const dmg = BASE_DMG * ZONES[zone].mult;
     d.hp -= dmg;
-    if (app.god) d.hp = 100;
     const kill = d.hp <= 0, head = zone === 'head';
-    if (J.hitmark) {
-      this.hm = { t: 0, head, kill };
-      this.nums.push({ p: point.clone(), dmg: Math.round(dmg), head, t: 0, dx: (Math.random() - 0.5) * 60 });
-      if (kill) this.feed = { t: 0, head };
-    }
-    if (info.sound) {
-      if (J.hitmark) head ? Sound.headshot() : Sound.hit();
-      if (kill && J.kill) Sound.kill();
-    }
-    if (J.flinch) {
-      d.impact(zone, dir, true);
-      const n = dir.clone().negate();
-      this.sparks.emit(point, head ? 34 : 18, { color: head ? [1, 0.95, 0.85] : [1, 0.55, 0.15], speed: head ? 3.5 : 2.6, dir: n, life: 0.35 });
-      if (head) this.sparks.emit(point, 16, { color: [0.3, 0.8, 1], speed: 2.2, life: 0.5 });
-    }
-    if (app.s.calc && info.sound) app.calc = { t: 0, zone, dmg, kill };
+
+    this.hitMarker = { t: 0, head, kill };
+    this.damageNums.push({ p: point.clone(), dmg: Math.round(dmg), head, t: 0, dx: (Math.random() - 0.5) * 60 });
+    if (kill) this.killFeed = { t: 0, head };
+    if (head) Sound.headshot();
+    else Sound.hit();
+    if (kill) Sound.kill();
+
+    d.impact(zone, dir);
+    const back = dir.clone().negate();
+    this.sparks.emit(point, head ? 34 : 18, {
+      color: head ? [1, 0.95, 0.85] : [1, 0.55, 0.15], speed: head ? 3.5 : 2.6, dir: back, life: 0.35,
+    });
+    if (head) this.sparks.emit(point, 16, { color: [0.3, 0.8, 1], speed: 2.2, life: 0.5 });
+
     if (kill) {
-      if (J.kill) { this.freeze = 0.07; if (J.kick) app.shake += 1.4; }
-      d.die(J.kill, zone, app.noRespawn ? 0 : app.respawnDelay);
+      this.freeze = 0.07;      // 整个世界停顿 70 毫秒，击杀才有“分量”
+      app.shake += 1.4;
+      d.die(zone);
     }
-    app.onHit?.(zone, kill, this);
+    app.onHit(zone, kill);
   }
 
   addTracerMesh() {
-    const m = new THREE.Mesh(UNIT_CYL, new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.visible = false; this.fx.add(m); return m;
+    const m = new THREE.Mesh(UNIT_CYL, new THREE.MeshBasicMaterial({
+      color: 0xffe08a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    m.visible = false;
+    this.fx.add(m);
+    return m;
   }
 
+  /** 从抛壳口往右上方甩出一枚弹壳。 */
   ejectShell() {
     this.rig.updateMatrixWorld(true);
     const p = this.port.getWorldPosition(new THREE.Vector3());
-    const q = this.rig.quaternion;
-    const v = new THREE.Vector3(1.6 + Math.random() * 0.5, 1.3 + Math.random() * 0.4, 0.4).applyQuaternion(q);
-    const m = new THREE.Mesh(this.shellGeo, this.shellMat); m.position.copy(p); m.castShadow = true;
-    this.scene.add(m);
-    this.shells.push({ m, v, life: 1.4, spin: new THREE.Vector3(Math.random() * 20, Math.random() * 20, Math.random() * 20) });
-    if (this.shells.length > 30) { const s = this.shells.shift(); this.scene.remove(s.m); }
-  }
-
-  fireProjectile(dir, speed) {
-    const p = this.muzzleWorld();
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
-    m.position.copy(p); this.fx.add(m);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.dot, color: 0xffb040, blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.scale.set(0.22, 0.22, 1); m.add(glow);
-    this.projs.push({ m, pos: p.clone(), vel: dir.clone().multiplyScalar(speed), trailT: 0, start: p.clone() });
-    if (this.juice.flash) this.flashT = 0.045;
+    const v = new THREE.Vector3(1.6 + Math.random() * 0.5, 1.3 + Math.random() * 0.4, 0.4).applyQuaternion(this.rig.quaternion);
+    const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
+    mesh.position.copy(p);
+    mesh.castShadow = true;
+    this.scene.add(mesh);
+    const spin = new THREE.Vector3(Math.random() * 20, Math.random() * 20, Math.random() * 20);
+    this.shells.push({ mesh, v, spin });
+    if (this.shells.length > 30) this.scene.remove(this.shells.shift().mesh);
   }
 
   clearFx() {
-    for (const h of this.holes) this.scene.remove(h); this.holes = [];
-    for (const s of this.shells) this.scene.remove(s.m); this.shells = [];
-    this.fx.clear(); this.lines = []; this.tracers = []; this.projs = [];
-    this.sparks.clear(); this.dust.clear();
-    this.hm = null; this.nums = []; this.feed = null; this.lastRay = null;
+    for (const h of this.holes) this.scene.remove(h);
+    for (const s of this.shells) this.scene.remove(s.mesh);
+    this.holes = [];
+    this.shells = [];
+    this.fx.clear();
+    this.tracers = [];
+    this.sparks.clear();
+    this.dust.clear();
+    this.hitMarker = null;
+    this.damageNums = [];
+    this.killFeed = null;
   }
 
   update(dt) {
-    // 击杀停顿：整个世界停住几十毫秒
-    if (this.freeze > 0) { this.freeze -= dt; dt = 0; }
-    const s = app.s;
-    const tg = app.target, dz = tg.z;
-    this.dummy.root.position.set(tg.x + tg.amp * Math.sin(tg.w * app.t + tg.ph), 0, dz);
-    this.dummy.root.visible = s.dummy && (this.dummy.state !== 'gone');
+    if (this.freeze > 0) {     // 击杀停顿：整个世界停住
+      this.freeze -= dt;
+      dt = 0;
+    }
+    const tg = app.target;     // 靶人位置：x 上做正弦横移
+    this.dummy.root.position.set(tg.x + tg.amp * Math.sin(tg.w * app.t + tg.ph), 0, tg.z);
     this.dummy.update(dt);
-    this.ghost.root.visible = s.ghost && s.strafe && s.dummy;
-    this.ghost.root.position.set(strafeX(app.t + app.netLag), 0, dz);
-    this.board.visible = !s.far;
-    for (const o of this.nearProps) o.visible = s.cam !== 'side';
-    this.dummy.setXray(s.hitbox);
 
+    // 枪口火光闪一帧，大小随机
     this.flashT -= dt;
     this.flashSprite.visible = this.flashT > 0;
     this.flashLight.intensity = this.flashT > 0 ? 6 : 0;
-    if (this.flashSprite.visible) { const k = 0.18 + Math.random() * 0.1; this.flashSprite.scale.set(k, k, 1); }
+    if (this.flashSprite.visible) {
+      const k = 0.18 + Math.random() * 0.1;
+      this.flashSprite.scale.set(k, k, 1);
+    }
 
+    this.updateTracers(dt);
+    this.updateShells(dt);
+    this.sparks.update(dt);
+    this.dust.update(dt);
+
+    if (this.hitMarker) {
+      this.hitMarker.t += dt;
+      if (this.hitMarker.t > 0.45) this.hitMarker = null;
+    }
+    for (const n of this.damageNums) n.t += dt;
+    this.damageNums = this.damageNums.filter(n => n.t < 0.9);
+    if (this.killFeed) {
+      this.killFeed.t += dt;
+      if (this.killFeed.t > 2.6) this.killFeed = null;
+    }
+  }
+
+  /** 弹光：一段 1.6 米长的亮线，以 160 m/s 从枪口飞向命中点。 */
+  updateTracers(dt) {
     for (const t of this.tracers) {
       const len = t.a.distanceTo(t.b);
-      t.h += 160 * dt;
-      const h = Math.min(t.h, len), tail = Math.max(0, h - 1.6);
-      if (tail >= len - 1e-3) { t.dead = true; this.fx.remove(t.m); continue; }
+      t.head += 160 * dt;
+      const head = Math.min(t.head, len), tail = Math.max(0, head - 1.6);
+      if (tail >= len - 1e-3) {
+        t.dead = true;
+        this.fx.remove(t.mesh);
+        continue;
+      }
       const dir = tmpV.copy(t.b).sub(t.a).normalize();
-      placeSeg(t.m, tmpV2.copy(t.a).addScaledVector(dir, tail), t.a.clone().addScaledVector(dir, h), 0.006);
-      t.m.visible = true;
+      placeSegment(t.mesh, tmpV2.copy(t.a).addScaledVector(dir, tail), t.a.clone().addScaledVector(dir, head), 0.006);
+      t.mesh.visible = true;
     }
     this.tracers = this.tracers.filter(t => !t.dead);
-    for (const l of this.lines) { l.life -= dt; l.m.material.opacity = clamp01(l.life / Math.min(1, l.max)); if (l.life <= 0) this.fx.remove(l.m); }
-    this.lines = this.lines.filter(l => l.life > 0);
-    for (const sh of this.shells) {
-      sh.v.y -= 9.8 * dt; sh.m.position.addScaledVector(sh.v, dt);
-      sh.m.rotation.x += sh.spin.x * dt; sh.m.rotation.y += sh.spin.y * dt; sh.m.rotation.z += sh.spin.z * dt;
-      if (sh.m.position.y < 0.006) { sh.m.position.y = 0.006; sh.v.y *= -0.35; sh.v.x *= 0.5; sh.v.z *= 0.5; sh.spin.multiplyScalar(0.5); }
-    }
-    for (const p of this.projs) {
-      if (p.dead) continue;
-      const prev = p.pos.clone();
-      p.vel.y -= 9.8 * dt; p.pos.addScaledVector(p.vel, dt); p.m.position.copy(p.pos);
-      p.trailT -= dt;
-      if (p.trailT <= 0) {
-        p.trailT = 0.012;
-        const d = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd24a }));
-        d.position.copy(p.pos); this.fx.add(d);
-      }
-      const seg = p.pos.clone().sub(prev), len = seg.length();
-      const hit = len > 0 ? this.hitTest(prev, seg.normalize(), len) : null;
-      if (hit || p.pos.y < 0 || p.pos.z < WALL_Z - 1) {
-        p.dead = true; this.fx.remove(p.m);
-        if (hit) {
-          const zone = hit.object.userData.zone;
-          if (zone) this.hitDummy(zone, hit.point, seg, { sound: this === app.main });
-          else this.hitStatic(hit, seg);
-        }
-        app.onProjHit?.(hit, this);
-      }
-    }
-    this.sparks.update(dt); this.dust.update(dt);
-    if (this.hm) { this.hm.t += dt; if (this.hm.t > 0.45) this.hm = null; }
-    for (const n of this.nums) n.t += dt;
-    this.nums = this.nums.filter(n => n.t < 0.9);
-    if (this.feed) { this.feed.t += dt; if (this.feed.t > 2.6) this.feed = null; }
   }
 
-  // 机位：第一人称随视角；其余为固定机位。切换时平滑过渡
-  desiredPose() {
-    const s = app.s, J = this.juice;
-    if (s.cam === 'fps') {
-      const kick = J.kick ? app.kick.p : 0, sh = J.kick ? app.shake : 0;
-      const v = app.viewAngles();
-      const yaw = v.yaw + (app.shakeN.x * sh) * 0.004, pitch = v.pitch + kick * DEG + (app.shakeN.y * sh) * 0.004;
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, (app.shakeN.z * sh) * 0.003, 'YXZ'));
-      return { pos: EYE.clone(), quat: q, fov: lerp(FOV_HIP * app.zoomK, FOV_ADS, easeIO(app.ads)) };
+  /** 弹壳：抛物线 + 乱转，落地弹两下。 */
+  updateShells(dt) {
+    for (const s of this.shells) {
+      s.v.y -= 9.8 * dt;
+      s.mesh.position.addScaledVector(s.v, dt);
+      s.mesh.rotation.x += s.spin.x * dt;
+      s.mesh.rotation.y += s.spin.y * dt;
+      s.mesh.rotation.z += s.spin.z * dt;
+      if (s.mesh.position.y < 0.006) {
+        s.mesh.position.y = 0.006;
+        s.v.y *= -0.35;
+        s.v.x *= 0.5;
+        s.v.z *= 0.5;
+        s.spin.multiplyScalar(0.5);
+      }
     }
-    const c = CAMS[s.cam];
-    const m = new THREE.Matrix4().lookAt(c.pos, c.look, UP);
-    return { pos: c.pos.clone(), quat: new THREE.Quaternion().setFromRotationMatrix(m), fov: c.fov };
   }
-  snapCam() { this.camPrev = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fov: this.camera.fov }; this.camBlend = 0; }
 
-  render(rect) {
-    const J = this.juice, s = app.s;
-    // 视角 + 枪
-    const v = app.viewAngles();
-    const kick = J.kick ? app.kick.p : 0;
+  render() {
+    const view = app.viewAngles(), kick = app.kick.p;
+
+    // 枪：跟着视角转，开镜时移到屏幕中间；kick 让枪身往后一顶
     this.rig.position.copy(EYE);
-    this.rig.rotation.set(v.pitch + kick * DEG * (s.cam === 'fps' ? 1 : 0.6), v.yaw, 0);
+    this.rig.rotation.set(view.pitch + kick * DEG, view.yaw, 0);
     const a = easeIO(app.ads);
     this.gun.position.set(lerp(0.1, 0, a), lerp(-0.15, -0.075, a), lerp(-0.5, -0.46, a) + kick * 0.014);
     this.gun.rotation.set(kick * DEG * 2.2, lerp(0.04, 0, a), 0);
-    this.player.visible = s.cam !== 'fps';
-    this.eyeDot.visible = s.cam !== 'fps' && s.ray;
 
-    const d = this.desiredPose();
-    if (this.camBlend < 1 && this.camPrev) {
-      this.camBlend = Math.min(1, this.camBlend + app.realDt / 0.9);
-      const e = easeIO(this.camBlend);
-      this.camera.position.copy(this.camPrev.pos).lerp(d.pos, e);
-      this.camera.quaternion.copy(this.camPrev.quat).slerp(d.quat, e);
-      this.camera.fov = lerp(this.camPrev.fov, d.fov, e);
-    } else { this.camera.position.copy(d.pos); this.camera.quaternion.copy(d.quat); this.camera.fov = d.fov; }
-    this.camera.aspect = rect.w / rect.h; this.camera.updateProjectionMatrix();
-    renderer.setViewport(rect.x, H - rect.y - rect.h, rect.w, rect.h);
-    renderer.setScissor(rect.x, H - rect.y - rect.h, rect.w, rect.h);
+    // 镜头：在视角基础上叠加 kick（视觉后坐）和抖动。这两样只影响画面，不影响子弹方向
+    const shake = app.shake, n = app.shakeNoise;
+    const yaw = view.yaw + n.x * shake * 0.004;
+    const pitch = view.pitch + kick * DEG + n.y * shake * 0.004;
+    this.camera.position.copy(EYE);
+    this.camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, n.z * shake * 0.003, 'YXZ'));
+    this.camera.fov = lerp(FOV_HIP, FOV_ADS, easeIO(app.ads));
+    this.camera.updateProjectionMatrix();
     renderer.render(this.scene, this.camera);
   }
 
-  proj(p, rect) {
+  /** 3D 点 → 2D 叠加层坐标。 */
+  project(p) {
     const v = p.clone().project(this.camera);
-    return { x: rect.x + (v.x + 1) / 2 * rect.w, y: rect.y + (1 - v.y) / 2 * rect.h, behind: v.z > 1 };
+    return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, behind: v.z > 1 };
   }
 
-  drawHUD(g, rect) {
-    const s = app.s, J = this.juice, fps = s.cam === 'fps' && this.camBlend >= 1;
-    g.save(); g.beginPath(); g.rect(rect.x, rect.y, rect.w, rect.h); g.clip();
+  /** 角度 → 屏幕上的像素半径（用来画散布圈）。 */
+  degToPx(deg) {
+    return Math.tan(deg * DEG) / Math.tan(this.camera.fov / 2 * DEG) * H / 2;
+  }
 
-    // 3D 标注
-    if (s.hitbox && this.dummy.alive) {
-      const d = this.dummy;
-      const items = [
-        ['head', '头  ×4', RED, 1],
-        ['body', '身体  ×1', YEL, -1],
-        ['leg',  '腿  ×0.75', CYAN, 1],
-      ];
-      if (s.cam !== 'head') for (const [z, t, c, side] of items) {
-        const p = this.proj(d.zoneCenter(z), rect); if (p.behind) continue;
-        callout(g, p.x, p.y, p.x + side * 190, p.y - 40, t, c, side);
-      }
-      if (s.headPlus) {
-        const hc = d.headCenter.getWorldPosition(new THREE.Vector3());
-        const p = this.proj(hc, rect), r1 = this.proj(hc.clone().add(new THREE.Vector3(0.12, 0, 0)), rect).x - p.x;
-        g.save(); g.setLineDash([10, 10]); g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.9)';
-        g.beginPath(); g.arc(p.x, p.y, Math.abs(r1), 0, Math.PI * 2); g.stroke(); g.restore();
-        callout(g, p.x - Math.abs(r1) * 0.7, p.y + Math.abs(r1) * 0.7, p.x - 230, p.y + 220, '真实的头', '#fff', -1);
-        callout(g, p.x + Math.abs(r1) * 1.1, p.y - Math.abs(r1) * 0.5, p.x + 200, p.y - 230, '碰撞盒 +15%', RED, 1);
-      }
-    }
-    if (s.ray && this.lastRay && s.cam !== 'fps') {
-      const L = this.lastRay;
-      const pe = this.proj(L.eye, rect), pm = this.proj(L.muzzle, rect);
-      const mid1 = this.proj(L.eye.clone().lerp(L.end, 0.45), rect), mid2 = this.proj(L.muzzle.clone().lerp(L.end, 0.3), rect);
-      if (s.cam === 'over') {
-        callout(g, pe.x, pe.y, pe.x + 60, pe.y + 260, '眼睛 = 屏幕中心', RED, 1);
-        callout(g, pm.x, pm.y, pm.x + 200, pm.y + 120, '枪口', YEL, 1);
-        callout(g, mid1.x, mid1.y, mid1.x - 120, mid1.y - 220, '射线 · 0 毫秒到达', RED, -1);
-        callout(g, mid2.x, mid2.y, mid2.x + 200, mid2.y + 40, '弹光 · 画给你看的', YEL, 1);
-      } else if (s.cam === 'head') {
-        const pe2 = this.proj(L.end.clone().add(new THREE.Vector3(0, 0, 0.35)), rect);
-        callout(g, pe2.x, pe2.y, pe2.x + 120, pe2.y + 160, '子弹射线', RED, 1);
-      }
-    }
-    if (s.ghost && s.strafe && s.dummy) {
-      const pd = this.proj(this.dummy.zoneCenter('head'), rect), pg = this.proj(this.ghost.root.position.clone().add(new THREE.Vector3(0, 1.9, 0)), rect);
-      const sd = pg.x >= pd.x ? 1 : -1;
-      callout(g, pd.x, pd.y - 30, pd.x - sd * 110, pd.y - 260, '你屏幕上的它', '#fff', -sd);
-      callout(g, pg.x, pg.y, pg.x + sd * 110, pg.y - 120, '它其实已经在这', CYAN, sd);
-    }
-    if (app.sniperLabels && this.projs !== undefined && s.cam === 'side') {
-      const p0 = this.proj(EYE.clone().add(new THREE.Vector3(0, 0, -3.5)), rect);
-      callout(g, p0.x, p0.y, p0.x - 60, p0.y - 220, '射线：笔直，瞬间到', RED, -1);
-      if (app.projLabelPos) { const p1 = this.proj(app.projLabelPos, rect); callout(g, p1.x, p1.y, p1.x + 40, p1.y + 240, '真子弹：会飞、会掉', YEL, 1); }
+  /** 跟着 3D 场景走的 HUD：准星、命中提示、伤害数字、击杀播报、弹药。 */
+  drawHUD(g) {
+    // 准星画在“真实瞄准点”上：镜头被 kick 顶起来时，准星不跟着跳
+    const aim = this.project(EYE.clone().addScaledVector(app.aimDir(), 30));
+    this.drawCrosshair(g, aim);
+    if (this.hitMarker) this.drawHitMarker(g, aim);
+
+    for (const n of this.damageNums) {
+      const p = this.project(n.p);
+      if (p.behind) continue;
+      const t = n.t, alpha = 1 - clamp01((t - 0.55) / 0.35), pop = 1 + 0.5 * (1 - easeOut(clamp01(t / 0.15)));
+      const x = p.x + 50 + n.dx;
+      txt(g, String(n.dmg), x, p.y - 40 - t * 90,
+        { size: (n.head ? 64 : 46) * pop, color: n.head ? '#ff3b3b' : '#fff', w: 900, alpha, stroke: 8 });
+      if (n.head) txt(g, '爆头', x, p.y - 100 - t * 90, { size: 34, color: YEL, w: 900, alpha, stroke: 6 });
     }
 
-    // 吸附范围
-    if (s.assist && s.cam === 'fps' && this.dummy.alive && s.dummy) {
-      const c = this.proj(this.dummy.zoneCenter('body'), rect);
-      const r = Math.tan(app.assistDeg * DEG) / Math.tan(this.camera.fov / 2 * DEG) * rect.h / 2;
-      g.save(); g.setLineDash([16, 12]); g.lineWidth = 4; g.strokeStyle = 'rgba(79,210,255,.85)';
-      g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2); g.stroke(); g.restore();
-      tag(g, c.x, c.y - r - 34, '吸附范围', CYAN, 32);
-    }
+    if (this.killFeed) this.drawKillFeed(g);
+    this.drawAmmo(g);
+  }
 
-    if (!s.hud) { this.drawLabel(g, rect); g.restore(); return; }
-
-    // 准星：画在“真实瞄准点”上（视觉后坐时它不跟着镜头跳）
-    const aimP = this.proj(EYE.clone().addScaledVector(app.aimDir(), 30), rect);
-    if (fps) {
-      const al = 1 - easeIO(app.ads);
-      const spr = Math.tan(app.spreadDeg() * DEG) / Math.tan(this.camera.fov / 2 * DEG) * rect.h / 2;
-      const gap = 12 + spr, len = 26;
-      g.save(); g.globalAlpha = al; g.lineCap = 'round';
-      for (const [w, c] of [[9, 'rgba(0,0,0,.55)'], [5, '#fff']]) {
-        g.lineWidth = w; g.strokeStyle = c; g.beginPath();
-        g.moveTo(aimP.x - gap - len, aimP.y); g.lineTo(aimP.x - gap, aimP.y); g.moveTo(aimP.x + gap, aimP.y); g.lineTo(aimP.x + gap + len, aimP.y);
-        g.moveTo(aimP.x, aimP.y - gap - len); g.lineTo(aimP.x, aimP.y - gap); g.moveTo(aimP.x, aimP.y + gap); g.lineTo(aimP.x, aimP.y + gap + len);
-        g.stroke();
-      }
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(aimP.x, aimP.y, 3.5, 0, Math.PI * 2); g.fill();
-      g.restore();
-      if (app.ads > 0.6) {
-        g.save(); g.globalAlpha = clamp01((app.ads - 0.6) / 0.3);
-        g.shadowColor = '#ff2a2a'; g.shadowBlur = 18; g.fillStyle = '#ff3b3b';
-        g.beginPath(); g.arc(aimP.x, aimP.y, 7, 0, Math.PI * 2); g.fill(); g.restore();
-      }
+  /** 十字准星：四条线之间的空隙 = 当前散布。开镜时淡出，换成红点。 */
+  drawCrosshair(g, aim) {
+    const gap = 12 + this.degToPx(app.spreadDeg()), len = 26;
+    g.save();
+    g.globalAlpha = 1 - easeIO(app.ads);
+    g.lineCap = 'round';
+    for (const [width, color] of [[9, 'rgba(0,0,0,.55)'], [5, '#fff']]) {   // 先画黑边再画白线
+      g.lineWidth = width;
+      g.strokeStyle = color;
+      g.beginPath();
+      g.moveTo(aim.x - gap - len, aim.y); g.lineTo(aim.x - gap, aim.y);
+      g.moveTo(aim.x + gap, aim.y); g.lineTo(aim.x + gap + len, aim.y);
+      g.moveTo(aim.x, aim.y - gap - len); g.lineTo(aim.x, aim.y - gap);
+      g.moveTo(aim.x, aim.y + gap); g.lineTo(aim.x, aim.y + gap + len);
+      g.stroke();
     }
-    // 命中提示
-    if (this.hm && fps) {
-      const h = this.hm, t = h.t, k = 1 + 0.6 * (1 - easeOut(clamp01(t / 0.12)));
-      const r0 = (h.kill ? 22 : 16) * k, r1 = (h.kill ? 50 : 36) * k;
-      g.save(); g.globalAlpha = 1 - clamp01((t - 0.25) / 0.2); g.lineCap = 'round';
-      for (const [w, c] of [[h.kill ? 12 : 9, 'rgba(0,0,0,.5)'], [h.kill ? 7 : 5, h.head ? '#ff3030' : '#fff']]) {
-        g.lineWidth = w; g.strokeStyle = c; g.beginPath();
-        for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.moveTo(aimP.x + sx * r0, aimP.y + sy * r0); g.lineTo(aimP.x + sx * r1, aimP.y + sy * r1); }
-        g.stroke();
-      }
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(aim.x, aim.y, 3.5, 0, Math.PI * 2); g.fill();
+    g.restore();
+
+    if (app.ads > 0.6) {     // 红点镜
+      g.save();
+      g.globalAlpha = clamp01((app.ads - 0.6) / 0.3);
+      g.shadowColor = '#ff2a2a';
+      g.shadowBlur = 18;
+      g.fillStyle = '#ff3b3b';
+      g.beginPath(); g.arc(aim.x, aim.y, 7, 0, Math.PI * 2); g.fill();
       g.restore();
     }
-    // 伤害数字
-    for (const n of this.nums) {
-      const p = this.proj(n.p, rect); if (p.behind) continue;
-      const t = n.t, a = 1 - clamp01((t - 0.55) / 0.35), pop = 1 + 0.5 * (1 - easeOut(clamp01(t / 0.15)));
-      txt(g, String(n.dmg), p.x + 50 + n.dx, p.y - 40 - t * 90, { size: (n.head ? 64 : 46) * pop, color: n.head ? '#ff3b3b' : '#fff', w: 900, alpha: a, stroke: 8 });
-      if (n.head) txt(g, '爆头', p.x + 50 + n.dx, p.y - 100 - t * 90, { size: 34, color: '#ffd24a', w: 900, alpha: a, stroke: 6 });
-    }
-    // 击杀播报
-    if (this.feed) {
-      const t = this.feed.t, a = clamp01(t / 0.12) * (1 - clamp01((t - 2.2) / 0.4));
-      const x = rect.x + rect.w - 40, y = rect.y + (rect.h === H ? 200 : 60);
-      g.save(); g.globalAlpha = a;
-      const w = this.feed.head ? 470 : 380;
-      box(g, x - w, y - 36, w, 72, 14, 'rgba(10,12,18,.78)', this.feed.head ? 'rgba(255,77,77,.8)' : 'rgba(255,255,255,.25)');
-      txt(g, '你', x - w + 30, y + 2, { size: 34, color: CYAN, w: 800, align: 'left' });
-      gunIcon(g, x - w + 90, y, 1);
-      txt(g, '训练靶', x - w + 230, y + 2, { size: 34, color: '#fff', w: 800, align: 'left' });
-      if (this.feed.head) { headIcon(g, x - 60, y); }
-      g.restore();
-    }
-    // 弹药
-    if (fps) {
-      const low = J.lowAmmo && app.ammo <= 8;
-      const x = rect.x + rect.w - 50, y = rect.y + (rect.h === H ? H * 0.785 : rect.h - 70);
-      const pulse = low ? 0.5 + 0.5 * Math.sin(app.clock * 14) : 0;
-      txt(g, app.reloading > 0 ? '换弹中' : String(app.ammo), x - 120, y, { size: app.reloading > 0 ? 50 : 88, color: low ? `rgb(255,${90 - pulse * 40},${90 - pulse * 40})` : '#fff', w: 900, align: 'right', stroke: 6, strokeColor: 'rgba(0,0,0,.45)' });
-      txt(g, `/ ${app.reserve}`, x, y + 10, { size: 40, color: 'rgba(255,255,255,.7)', w: 700, align: 'right', stroke: 5, strokeColor: 'rgba(0,0,0,.4)' });
-      // 弹匣格
-      const bw = 7, gp = 4, n = MAG, total = n * (bw + gp);
-      for (let i = 0; i < n; i++) {
-        g.fillStyle = i < app.ammo ? (low ? '#ff5a5a' : 'rgba(255,255,255,.85)') : 'rgba(255,255,255,.15)';
-        g.fillRect(x - total + i * (bw + gp), y + 50, bw, 22);
+  }
+
+  /** 命中“×”：一出现先放大再收回；爆头是红色，击杀更大。 */
+  drawHitMarker(g, aim) {
+    const h = this.hitMarker, k = 1 + 0.6 * (1 - easeOut(clamp01(h.t / 0.12)));
+    const r0 = (h.kill ? 22 : 16) * k, r1 = (h.kill ? 50 : 36) * k;
+    g.save();
+    g.globalAlpha = 1 - clamp01((h.t - 0.25) / 0.2);
+    g.lineCap = 'round';
+    const layers = [[h.kill ? 12 : 9, 'rgba(0,0,0,.5)'], [h.kill ? 7 : 5, h.head ? '#ff3030' : '#fff']];
+    for (const [width, color] of layers) {
+      g.lineWidth = width;
+      g.strokeStyle = color;
+      g.beginPath();
+      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        g.moveTo(aim.x + sx * r0, aim.y + sy * r0);
+        g.lineTo(aim.x + sx * r1, aim.y + sy * r1);
       }
+      g.stroke();
     }
-    this.drawLabel(g, rect);
     g.restore();
   }
-  drawLabel(g, rect) {
-    if (!this.label || !app.s.split) return;
-    const top = rect.y === 0;
-    tag(g, rect.x + 40, rect.y + (top ? 190 : 50), this.label, top ? '#9aa3b5' : ACC, 40, 'left');
+
+  /** 右上角的击杀播报：“你 [枪] 训练靶 [爆头]”。 */
+  drawKillFeed(g) {
+    const t = this.killFeed.t, head = this.killFeed.head;
+    const x = W - 40, y = 200, w = head ? 470 : 380;
+    g.save();
+    g.globalAlpha = clamp01(t / 0.12) * (1 - clamp01((t - 2.2) / 0.4));
+    box(g, x - w, y - 36, w, 72, 14, 'rgba(10,12,18,.78)', head ? 'rgba(255,77,77,.8)' : 'rgba(255,255,255,.25)');
+    txt(g, '你', x - w + 30, y + 2, { size: 34, color: CYAN, w: 800, align: 'left' });
+    gunIcon(g, x - w + 90, y);
+    txt(g, '训练靶', x - w + 230, y + 2, { size: 34, color: '#fff', w: 800, align: 'left' });
+    if (head) headIcon(g, x - 60, y);
+    g.restore();
+  }
+
+  /** 右下角弹药：数字 + 30 个小格。剩 8 发以内变红闪烁。 */
+  drawAmmo(g) {
+    const low = app.ammo <= 8;
+    const x = W - 50, y = H * 0.785;
+    const pulse = low ? 0.5 + 0.5 * Math.sin(app.clock * 14) : 0;
+    const reloading = app.reloading > 0;
+    txt(g, reloading ? '换弹中' : String(app.ammo), x - 120, y, {
+      size: reloading ? 50 : 88, w: 900, align: 'right', stroke: 6, strokeColor: 'rgba(0,0,0,.45)',
+      color: low ? `rgb(255,${90 - pulse * 40},${90 - pulse * 40})` : '#fff',
+    });
+    txt(g, '/ ∞', x, y + 10, { size: 40, color: 'rgba(255,255,255,.7)', w: 700, align: 'right', stroke: 5, strokeColor: 'rgba(0,0,0,.4)' });
+    const cellW = 7, gap = 4, total = MAG * (cellW + gap);
+    for (let i = 0; i < MAG; i++) {
+      g.fillStyle = i < app.ammo ? (low ? '#ff5a5a' : 'rgba(255,255,255,.85)') : 'rgba(255,255,255,.15)';
+      g.fillRect(x - total + i * (cellW + gap), y + 50, cellW, 22);
+    }
   }
 }
 
-// ───────────────────────── 2D 绘图工具 ─────────────────────────
+// ═════════════════════════ 2D 绘制工具 ═════════════════════════
+
+/** 画文字。opts: size, w(字重), color, align, alpha, stroke(描边宽度), strokeColor, glow(发光颜色) */
 function txt(g, s, x, y, o = {}) {
   g.save();
   g.font = `${o.w ?? 700} ${o.size ?? 40}px ${FONT}`;
-  g.textAlign = o.align ?? 'center'; g.textBaseline = 'middle'; g.globalAlpha *= o.alpha ?? 1;
-  if (o.stroke) { g.lineJoin = 'round'; g.lineWidth = o.stroke; g.strokeStyle = o.strokeColor ?? 'rgba(0,0,0,.65)'; g.strokeText(s, x, y); }
-  if (o.glow) { g.shadowColor = o.glow; g.shadowBlur = o.blur ?? 24; }
-  g.fillStyle = o.color ?? '#fff'; g.fillText(s, x, y);
+  g.textAlign = o.align ?? 'center';
+  g.textBaseline = 'middle';
+  g.globalAlpha *= o.alpha ?? 1;
+  if (o.stroke) {
+    g.lineJoin = 'round';
+    g.lineWidth = o.stroke;
+    g.strokeStyle = o.strokeColor ?? 'rgba(0,0,0,.65)';
+    g.strokeText(s, x, y);
+  }
+  if (o.glow) {
+    g.shadowColor = o.glow;
+    g.shadowBlur = 24;
+  }
+  g.fillStyle = o.color ?? '#fff';
+  g.fillText(s, x, y);
   g.restore();
-}
-function tw(g, s, size, w = 700) { g.save(); g.font = `${w} ${size}px ${FONT}`; const m = g.measureText(s).width; g.restore(); return m; }
-function box(g, x, y, w, h, r, fill, stroke, lw = 3) {
-  g.beginPath(); g.roundRect(x, y, w, h, r);
-  if (fill) { g.fillStyle = fill; g.fill(); }
-  if (stroke) { g.lineWidth = lw; g.strokeStyle = stroke; g.stroke(); }
-}
-function tag(g, x, y, text, color, size = 34, align = 'center') {
-  const w = tw(g, text, size, 800) + size * 1.1, h = size * 1.75;
-  let x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
-  x0 = Math.max(24, Math.min(W - 24 - w, x0));
-  box(g, x0, y - h / 2, w, h, h / 2, 'rgba(10,13,20,.82)', color, 3);
-  txt(g, text, x0 + w / 2, y + 1, { size, color, w: 800 });
-  return w;
-}
-function callout(g, ax, ay, lx, ly, text, color, side = 1) {
-  g.save();
-  g.strokeStyle = color; g.lineWidth = 4; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 6;
-  g.beginPath(); g.moveTo(ax, ay); g.lineTo(lx, ly); g.stroke();
-  g.fillStyle = color; g.beginPath(); g.arc(ax, ay, 8, 0, Math.PI * 2); g.fill();
-  g.restore();
-  tag(g, lx + side * 10, ly, text, color, 36, side > 0 ? 'left' : 'right');
-}
-function gunIcon(g, x, y, s = 1) {
-  g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = '#fff';
-  g.fillRect(0, -10, 90, 14); g.fillRect(90, -6, 30, 6); g.fillRect(20, 4, 14, 22); g.fillRect(50, 4, 10, 16); g.fillRect(-20, -8, 20, 16);
-  g.restore();
-}
-function headIcon(g, x, y) {
-  g.save(); g.strokeStyle = '#ff4d4d'; g.fillStyle = '#ff4d4d'; g.lineWidth = 4;
-  g.beginPath(); g.arc(x, y, 18, 0, Math.PI * 2); g.stroke();
-  g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.moveTo(x - 28, y); g.lineTo(x - 12, y); g.moveTo(x + 12, y); g.lineTo(x + 28, y);
-  g.moveTo(x, y - 28); g.lineTo(x, y - 12); g.moveTo(x, y + 12); g.lineTo(x, y + 28); g.stroke();
-  g.restore();
-}
-function arrow(g, x0, y0, x1, y1, color, w) {
-  const a = Math.atan2(y1 - y0, x1 - x0), hl = w * 3;
-  g.save(); g.strokeStyle = g.fillStyle = color; g.lineWidth = w; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7); g.stroke();
-  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - Math.cos(a - 0.45) * hl, y1 - Math.sin(a - 0.45) * hl);
-  g.lineTo(x1 - Math.cos(a + 0.45) * hl, y1 - Math.sin(a + 0.45) * hl); g.closePath(); g.fill(); g.restore();
 }
 
-// ───────────────────────── 游戏：60 秒靶场 ─────────────────────────
-const ROUND = 60, RELOAD_T = 1.4, RESPAWN_T = 0.7;
-// 难度时间表：靶人距离、横向范围、横移幅度/速度、是否开启连射散布
+function box(g, x, y, w, h, radius, fill, stroke) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, radius);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.lineWidth = 3; g.strokeStyle = stroke; g.stroke(); }
+}
+
+function gunIcon(g, x, y) {
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = '#fff';
+  g.fillRect(0, -10, 90, 14);    // 枪身
+  g.fillRect(90, -6, 30, 6);     // 枪管
+  g.fillRect(20, 4, 14, 22);     // 弹匣
+  g.fillRect(50, 4, 10, 16);     // 握把
+  g.fillRect(-20, -8, 20, 16);   // 枪托
+  g.restore();
+}
+
+function headIcon(g, x, y) {
+  g.save();
+  g.strokeStyle = g.fillStyle = '#ff4d4d';
+  g.lineWidth = 4;
+  g.beginPath(); g.arc(x, y, 18, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+  g.beginPath();
+  g.moveTo(x - 28, y); g.lineTo(x - 12, y);
+  g.moveTo(x + 12, y); g.lineTo(x + 28, y);
+  g.moveTo(x, y - 28); g.lineTo(x, y - 12);
+  g.moveTo(x, y + 12); g.lineTo(x, y + 28);
+  g.stroke();
+  g.restore();
+}
+
+// ═════════════════════════ 8. 游戏规则 ═════════════════════════
+
+const ROUND = 60;          // 一局 60 秒
+const RELOAD_T = 1.4;      // 换弹时间
+const RESPAWN_T = 0.7;     // 击杀后多久出新靶
+
+// 难度表：到了 at 秒切到这一级。
+//   z      靶人距离范围（米，负数 = 前方）
+//   x      靶人出生的左右范围
+//   amp/w  左右横移的幅度 / 角速度
+//   bloom  连射散布：开了以后一直按着打会越来越散
 const LEVELS = [
-  { at: 0,  name: '固定靶',   en: 'STATIC',        z: [-6, -7.5],  x: 1.0, amp: 0,   w: 0,   bloom: false },
-  { at: 12, name: '拉远一点', en: 'FARTHER',       z: [-7, -10],   x: 1.6, amp: 0,   w: 0,   bloom: false },
-  { at: 24, name: '开始横移', en: 'STRAFING',      z: [-6.5, -9],  x: 1.2, amp: 0.8, w: 1.3, bloom: true },
-  { at: 36, name: '更快更远', en: 'FASTER',        z: [-7.5, -11], x: 1.0, amp: 1.3, w: 1.9, bloom: true },
-  { at: 48, name: '最后冲刺', en: 'FINAL PUSH',    z: [-7, -11],   x: 0.8, amp: 1.6, w: 2.6, bloom: true },
+  { at: 0,  name: '固定靶',   en: 'STATIC',     z: [-6, -7.5],  x: 1.0, amp: 0,   w: 0,   bloom: false },
+  { at: 12, name: '拉远一点', en: 'FARTHER',    z: [-7, -10],   x: 1.6, amp: 0,   w: 0,   bloom: false },
+  { at: 24, name: '开始横移', en: 'STRAFING',   z: [-6.5, -9],  x: 1.2, amp: 0.8, w: 1.3, bloom: true },
+  { at: 36, name: '更快更远', en: 'FASTER',     z: [-7.5, -11], x: 1.0, amp: 1.3, w: 1.9, bloom: true },
+  { at: 48, name: '最后冲刺', en: 'FINAL PUSH', z: [-7, -11],   x: 0.8, amp: 1.6, w: 2.6, bloom: true },
 ];
+
+// 得分：每枪按部位给分；击杀再加奖励（爆头击杀 100，普通 50），乘以连杀倍数（最多 ×4）
 const PTS = { head: 30, body: 10, arm: 10, leg: 5 };
 
 const Q = quality();
-renderer.setPixelRatio(Q); renderer.setSize(W, H, false);
-out.width = Math.round(W * Q); out.height = Math.round(H * Q);
+renderer.setPixelRatio(Q);
+renderer.setSize(W, H, false);
+out.width = Math.round(W * Q);
+out.height = Math.round(H * Q);
 if (MOBILE) document.body.classList.add('touch');
 
+// 状态机：menu → play → ending → over；play 可以进出 paused
 const game = {
   state: 'menu', time: ROUND, elapsed: 0, level: 0, banner: null, score: 0,
-  shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0, combo: 0, lastKill: -9, bestCombo: 0, endT: 0, respawnAt: null, pops: [],
+  shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0,
+  combo: 0, lastKill: -9, bestCombo: 0, endT: 0, respawnAt: null, pops: [],
 };
 
 const app = {
-  s: { cam: 'fps', hud: true, dummy: true, ray: false, pattern: true, bloom: false, comp: false, patternPanel: false,
-       hitbox: false, headPlus: false, calc: false, split: false, strafe: false, assist: false, ghost: false, far: false },
-  juice: allJuice(true),
-  clock: 0, t: 0, realDt: 0, timeScale: 1, frozen: false,
-  yaw: 0, pitch: 0, ads: 0, adsT: 0,
-  recoil: { x: 0, y: 0, tx: 0, ty: 0 }, kick: { p: 0, v: 0 }, shake: 0, shakeN: { x: 0, y: 0, z: 0 },
-  ammo: MAG, reserve: '∞', reloading: 0, fireCd: 0, held: false, burstLeft: 0, streak: 0, lastShot: -9,
-  zoomK: 1, god: false, respawnDelay: 0, noRespawn: true, netLag: 0, assistDeg: 6, sniperLabels: false, projLabelPos: null, calc: null,
-  target: { x: 0, z: -7, amp: 0, w: 0, ph: 0 },
+  range: null,
+  clock: 0,          // 真实时间
+  t: 0,              // 游戏时间（击杀停顿时不走）
+  realDt: 0,
+
+  // 视角
+  yaw: 0, pitch: 0,
+  ads: 0, adsT: 0,                       // 开镜进度 0~1 和目标值
+  recoil: { x: 0, y: 0, tx: 0, ty: 0 },  // 真后坐：改变子弹方向（度）
+  kick: { p: 0, v: 0 },                  // 视觉后坐：只顶镜头和枪身
+  shake: 0, shakeNoise: { x: 0, y: 0, z: 0 },
+
+  // 枪
+  ammo: MAG, reloading: 0, fireCd: 0,
+  held: false,       // 扳机按住 = 全自动
+  burstLeft: 0,      // 轻点一下 = 打一发
+  streak: 0,         // 这一梭子打了几发（决定弹道走到 PATTERN 第几格）
+  lastShot: -9,
+  bloom: false,
   rand: rng(Date.now() & 0xffff),
+  timers: [],
 
-  init() { this.main = new World(this.juice, null); this.aimAt(new THREE.Vector3(0, CHEST_Y, -7)); },
+  target: { x: 0, z: -7, amp: 0, w: 0, ph: 0 },   // 当前靶人的位置和横移参数
 
-  recoilEff() { return { x: this.recoil.x, y: this.recoil.y }; },
-  viewAngles() { const r = this.recoilEff(); return { yaw: this.yaw - r.x * DEG, pitch: this.pitch + r.y * DEG }; },
-  aimDir() { const v = this.viewAngles(); return dirFrom(v.yaw, v.pitch); },
+  init() {
+    this.range = new Range();
+    this.aimAt(new THREE.Vector3(0, CHEST_Y, -7));
+  },
+
+  /** 视角 = 玩家自己转的角度 + 后坐力把枪口顶上去的角度。 */
+  viewAngles() {
+    return { yaw: this.yaw - this.recoil.x * DEG, pitch: this.pitch + this.recoil.y * DEG };
+  },
+  aimDir() {
+    const v = this.viewAngles();
+    return dirFrom(v.yaw, v.pitch);
+  },
+
+  /** 子弹散布（度）。开了 bloom 后，连续开火越久越散，停手 0.3 秒后慢慢收回。 */
   spreadDeg() {
-    if (!this.s.bloom) return 0.06;
-    const n = this.t - this.lastShot < 0.3 ? this.streak : Math.max(0, this.streak - (this.t - this.lastShot - 0.3) * 30);
+    if (!this.bloom) return 0.06;
+    const sinceShot = this.t - this.lastShot;
+    const n = sinceShot < 0.3 ? this.streak : Math.max(0, this.streak - (sinceShot - 0.3) * 30);
     return 0.12 + Math.min(1.8, n * 0.13);
   },
-  aimAt(p) { const a = anglesTo(p); this.yaw = a.yaw; this.pitch = a.pitch; },
-  look(dx, dy) {  // dx/dy：逻辑像素。开镜时灵敏度按视角缩小
+
+  aimAt(p) {
+    const a = anglesTo(p);
+    this.yaw = a.yaw;
+    this.pitch = a.pitch;
+  },
+
+  /** 转视角（dx / dy 是逻辑像素）。开镜时灵敏度降低。 */
+  look(dx, dy) {
     const k = 0.0022 * (1 - 0.45 * easeIO(this.ads));
-    this.yaw -= dx * k; this.pitch = Math.max(-0.7, Math.min(0.8, this.pitch - dy * k));
+    this.yaw -= dx * k;
+    this.pitch = Math.max(-0.7, Math.min(0.8, this.pitch - dy * k));
   },
 
   fire() {
     if (this.reloading > 0) return;
-    if (this.ammo <= 0) { Sound.empty(); this.held = false; this.startReload(); return; }
+    if (this.ammo <= 0) {
+      Sound.empty();
+      this.held = false;
+      this.startReload();
+      return;
+    }
     const idx = Math.min(this.streak, MAG - 1);
+
+    // 在瞄准方向周围的一个小圆里随机取一个方向（sqrt 让落点在圆内均匀分布）
     const v = this.viewAngles();
-    const spread = this.spreadDeg() * DEG, r = Math.sqrt(this.rand()) * spread, a = this.rand() * Math.PI * 2;
+    const spread = this.spreadDeg() * DEG;
+    const r = Math.sqrt(this.rand()) * spread, a = this.rand() * Math.PI * 2;
     const dir = dirFrom(v.yaw + Math.cos(a) * r, v.pitch + Math.sin(a) * r);
-    this.streak++; this.lastShot = this.t; this.ammo--; game.shots++;
-    if (this.s.pattern) { const n = PATTERN[Math.min(idx + 1, MAG - 1)]; this.recoil.tx = n.x; this.recoil.ty = n.y; }
-    this.kick.v += 62; this.shake = Math.min(2, this.shake + 0.7);
-    this.main.shoot(dir, { idx, sound: true });
+
+    this.streak++;
+    this.lastShot = this.t;
+    this.ammo--;
+    game.shots++;
+
+    // 真后坐：下一发的枪口位置按 PATTERN 走
+    const next = PATTERN[Math.min(idx + 1, MAG - 1)];
+    this.recoil.tx = next.x;
+    this.recoil.ty = next.y;
+    // 视觉后坐 + 抖动
+    this.kick.v += 62;
+    this.shake = Math.min(2, this.shake + 0.7);
+
+    this.range.shoot(dir);
     if (this.ammo === 0) this.after(0.25, () => this.startReload());
   },
+
   startReload() {
     if (this.reloading > 0 || this.ammo === MAG || game.state !== 'play') return;
-    this.reloading = RELOAD_T; Sound.reload();
+    this.reloading = RELOAD_T;
+    Sound.reload();
   },
-  timers: [],
-  after(sec, fn) { this.timers.push({ at: this.clock + sec, fn }); },
 
-  // 命中回调（引擎里 hitDummy 调用）
-  onHit(zone, kill, w) {
+  /** 延时执行（按真实时间）。 */
+  after(sec, fn) {
+    this.timers.push({ at: this.clock + sec, fn });
+  },
+
+  /** 命中靶人时由 Range.hitDummy 调用。 */
+  onHit(zone, kill) {
     if (game.state !== 'play') return;
-    game.hits++; if (zone === 'head') game.heads++;
+    game.hits++;
+    if (zone === 'head') game.heads++;
     let pts = PTS[zone] || 10;
     if (kill) {
       game.kills++;
-      game.combo = this.t - game.lastKill < 3 ? game.combo + 1 : 1; game.lastKill = this.t;
+      game.combo = this.t - game.lastKill < 3 ? game.combo + 1 : 1;   // 3 秒内连续击杀算连杀
+      game.lastKill = this.t;
       game.bestCombo = Math.max(game.bestCombo, game.combo);
       if (zone === 'head') game.headKills++;
-      pts += (zone === 'head' ? 100 : 50) * Math.min(game.combo, 4);
+      const mult = Math.min(game.combo, 4);
+      pts += (zone === 'head' ? 100 : 50) * mult;
       game.respawnAt = this.t + RESPAWN_T;
       const label = zone === 'head' ? '爆头击杀' : '击杀';
-      game.pops.push({ text: `+${pts}`, sub: game.combo > 1 ? `${label} ×${Math.min(game.combo, 4)}` : label, t: 0, big: true, head: zone === 'head' });
+      game.pops.push({ text: `+${pts}`, sub: game.combo > 1 ? `${label} ×${mult}` : label, t: 0, head: zone === 'head' });
     }
     game.score += pts;
   },
 
+  /** 按当前等级随机摆一个新靶人；尽量别和上一个站在同一个地方。 */
   spawnTarget(first = false) {
     const L = LEVELS[game.level], r = Math.random;
     const z = L.z[0] + (L.z[1] - L.z[0]) * r();
-    const amp = L.amp * (0.7 + 0.3 * r()), maxX = Math.max(0, 2.2 - amp);
+    const amp = L.amp * (0.7 + 0.3 * r());
+    const maxX = Math.max(0, 2.2 - amp);          // 横移时不能走出靶道
     let x = (r() * 2 - 1) * Math.min(L.x, maxX);
     if (!first && Math.abs(x - this.target.x) < 0.5) x = -x * 0.8 || 0.6;
     this.target = { x, z, amp, w: L.w * (0.85 + 0.3 * r()), ph: r() * 6.28 };
-    const d = this.main.dummy;
-    d.reset(); d.spawnT = first ? 1 : 0;
-    this.main.update(0);
+    const d = this.range.dummy;
+    d.reset();
+    d.spawnT = first ? 1 : 0;
+    this.range.update(0);
   },
+
   setLevel(i) {
-    game.level = i; this.s.bloom = LEVELS[i].bloom;
-    if (i > 0) { game.banner = { t: 0, i }; Sound.pop(); }
+    game.level = i;
+    this.bloom = LEVELS[i].bloom;
+    if (i > 0) {
+      game.banner = { t: 0, i };
+      Sound.pop();
+    }
   },
 
   start() {
-    Sound.init(); applyMute();
-    Object.assign(game, { state: 'play', time: ROUND, elapsed: 0, level: 0, banner: null, score: 0, shots: 0, hits: 0, heads: 0,
-      kills: 0, headKills: 0, combo: 0, lastKill: -9, bestCombo: 0, respawnAt: null, pops: [] });
-    Object.assign(this, { t: 0, held: false, ammo: MAG, reloading: 0, fireCd: 0, streak: 0, lastShot: -9, ads: 0, adsT: 0, timers: [],
-      recoil: { x: 0, y: 0, tx: 0, ty: 0 }, kick: { p: 0, v: 0 }, shake: 0 });
-    this.main.clearFx(); this.main.freeze = 0;
-    this.setLevel(0); this.spawnTarget(true);
-    this.aimAt(new THREE.Vector3(0, CHEST_Y, -7)); this.yaw += 0.12; this.pitch -= 0.06;
-    show(null); lockPointer();
+    Sound.init();
+    Object.assign(game, {
+      state: 'play', time: ROUND, elapsed: 0, level: 0, banner: null, score: 0,
+      shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0,
+      combo: 0, lastKill: -9, bestCombo: 0, respawnAt: null, pops: [],
+    });
+    Object.assign(this, {
+      t: 0, held: false, ammo: MAG, reloading: 0, fireCd: 0, streak: 0, lastShot: -9, ads: 0, adsT: 0, timers: [],
+      recoil: { x: 0, y: 0, tx: 0, ty: 0 }, kick: { p: 0, v: 0 }, shake: 0,
+    });
+    this.range.clearFx();
+    this.range.freeze = 0;
+    this.setLevel(0);
+    this.spawnTarget(true);
+    // 开局稍微偏开一点，让玩家自己瞄
+    this.aimAt(new THREE.Vector3(0, CHEST_Y, -7));
+    this.yaw += 0.12;
+    this.pitch -= 0.06;
+    show(null);
+    lockPointer();
   },
+
   finish() {
-    game.state = 'over'; this.held = false; this.adsT = 0; unlockPointer();
-    const sc = game.score, prev = best.get('shooter');
-    if (sc > prev) best.set('shooter', sc);
+    game.state = 'over';
+    this.held = false;
+    this.adsT = 0;
+    unlockPointer();
+    const score = game.score, prev = best.get('shooter');
+    if (score > prev) best.set('shooter', score);
     const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
-    document.getElementById('finalScore').textContent = sc;
-    document.getElementById('newBest').classList.toggle('on', sc > prev && sc > 0);
-    document.getElementById('bestOver').textContent = Math.max(sc, prev);
-    document.getElementById('bestMenu').textContent = Math.max(sc, prev);
-    document.getElementById('stKills').textContent = game.kills;
-    document.getElementById('stAcc').textContent = pct(game.hits, game.shots);
-    document.getElementById('stHead').textContent = pct(game.headKills, game.kills);
+    const $ = id => document.getElementById(id);
+    $('finalScore').textContent = score;
+    $('newBest').classList.toggle('on', score > prev && score > 0);
+    $('bestOver').textContent = Math.max(score, prev);
+    $('bestMenu').textContent = Math.max(score, prev);
+    $('stKills').textContent = game.kills;
+    $('stAcc').textContent = pct(game.hits, game.shots);
+    $('stHead').textContent = pct(game.headKills, game.kills);
     show('over');
   },
-  pause() { if (game.state !== 'play') return; game.state = 'paused'; this.held = false; show('paused'); unlockPointer(); },
-  resume() { if (game.state !== 'paused') return; game.state = 'play'; show(null); lockPointer(); },
+
+  pause() {
+    if (game.state !== 'play') return;
+    game.state = 'paused';
+    this.held = false;
+    show('paused');
+    unlockPointer();
+  },
+
+  resume() {
+    if (game.state !== 'paused') return;
+    game.state = 'play';
+    show(null);
+    lockPointer();
+  },
 
   update(realDt) {
-    this.realDt = realDt; this.clock += realDt;
+    this.realDt = realDt;
+    this.clock += realDt;
     if (game.state === 'paused') return;
+
     const due = this.timers.filter(t => t.at <= this.clock);
     this.timers = this.timers.filter(t => t.at > this.clock);
     for (const t of due) t.fn();
-    const dt = this.frozen ? 0 : realDt * this.timeScale;
-    this.t += dt;
 
-    if (game.state === 'play') {
-      game.time = Math.max(0, game.time - realDt); game.elapsed += realDt;
-      const next = LEVELS[game.level + 1];
-      if (next && game.elapsed >= next.at) this.setLevel(game.level + 1);
-      if (game.respawnAt != null && this.t >= game.respawnAt) { game.respawnAt = null; this.spawnTarget(); }
-      if (game.time === 0) { game.state = 'ending'; game.endT = 0; this.held = false; Sound.kill(); }
-    } else if (game.state === 'ending') { game.endT += realDt; if (game.endT > 1.2) this.finish(); }
+    const dt = realDt;
+    this.t += dt;
+    this.updateClock(realDt);
 
     this.ads += (this.adsT - this.ads) * (1 - Math.exp(-12 * realDt));
-    // 开火：按住 = 全自动，射速 FIRE_DT
-    this.fireCd = Math.max(-FIRE_DT, this.fireCd - dt);
-    while (game.state === 'play' && (this.held || this.burstLeft > 0) && this.fireCd <= 0 && dt > 0) {
-      this.fire(); this.fireCd += FIRE_DT;
-      if (this.burstLeft > 0) this.burstLeft--;
-      if (this.reloading > 0 || this.ammo <= 0) { this.burstLeft = 0; break; }
+    this.updateTrigger(dt);
+    this.updateRecoil(dt);
+    if (this.reloading > 0) {
+      this.reloading -= dt;
+      if (this.reloading <= 0) {
+        this.reloading = 0;
+        this.ammo = MAG;
+      }
     }
-    if (this.t - this.lastShot > 0.3) this.streak = 0;
-    // 真实后坐：连射时按固定路线往上爬，停手后回正 —— 所以要“压枪”
-    const firing = this.t - this.lastShot < 0.14;
-    if (!firing) { this.recoil.tx = 0; this.recoil.ty = 0; }
-    const rr = 1 - Math.exp(-(firing ? 28 : 7) * dt);
-    this.recoil.x += (this.recoil.tx - this.recoil.x) * rr; this.recoil.y += (this.recoil.ty - this.recoil.y) * rr;
-    spring(this.kick, 420, 30, dt);
-    this.shake *= Math.exp(-9 * dt);
-    this.shakeN = { x: Math.sin(this.t * 91), y: Math.sin(this.t * 77 + 1), z: Math.sin(this.t * 63 + 2) };
-    if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { this.reloading = 0; this.ammo = MAG; } }
 
-    if (game.banner) { game.banner.t += realDt; if (game.banner.t > 2.2) game.banner = null; }
+    if (game.banner) {
+      game.banner.t += realDt;
+      if (game.banner.t > 2.2) game.banner = null;
+    }
     for (const p of game.pops) p.t += realDt;
     game.pops = game.pops.filter(p => p.t < 1.1);
-    this.main.update(dt);
+    this.range.update(dt);
+  },
+
+  /** 倒计时、升级、出新靶、时间到。 */
+  updateClock(realDt) {
+    if (game.state === 'play') {
+      game.time = Math.max(0, game.time - realDt);
+      game.elapsed += realDt;
+      const next = LEVELS[game.level + 1];
+      if (next && game.elapsed >= next.at) this.setLevel(game.level + 1);
+      if (game.respawnAt != null && this.t >= game.respawnAt) {
+        game.respawnAt = null;
+        this.spawnTarget();
+      }
+      if (game.time === 0) {
+        game.state = 'ending';
+        game.endT = 0;
+        this.held = false;
+        Sound.kill();
+      }
+    } else if (game.state === 'ending') {
+      game.endT += realDt;
+      if (game.endT > 1.2) this.finish();
+    }
+  },
+
+  /** 扳机：按住就按 FIRE_DT 的节奏一直打。fireCd 允许积到 -FIRE_DT，掉帧时也不会少打。 */
+  updateTrigger(dt) {
+    this.fireCd = Math.max(-FIRE_DT, this.fireCd - dt);
+    while (game.state === 'play' && (this.held || this.burstLeft > 0) && this.fireCd <= 0 && dt > 0) {
+      this.fire();
+      this.fireCd += FIRE_DT;
+      if (this.burstLeft > 0) this.burstLeft--;
+      if (this.reloading > 0 || this.ammo <= 0) {
+        this.burstLeft = 0;
+        break;
+      }
+    }
+    if (this.t - this.lastShot > 0.3) this.streak = 0;   // 停手 0.3 秒，弹道从头算
+  },
+
+  /**
+   * 真后坐：连射时视角按 PATTERN 一格格往上爬（快速跟上），停手后慢慢回正。
+   * 所以想一直打在同一个点，就得边打边往下拉——这就是“压枪”。
+   */
+  updateRecoil(dt) {
+    const firing = this.t - this.lastShot < 0.14;
+    if (!firing) {
+      this.recoil.tx = 0;
+      this.recoil.ty = 0;
+    }
+    const follow = 1 - Math.exp(-(firing ? 28 : 7) * dt);
+    this.recoil.x += (this.recoil.tx - this.recoil.x) * follow;
+    this.recoil.y += (this.recoil.ty - this.recoil.y) * follow;
+    spring(this.kick, 420, 30, dt);
+    this.shake *= Math.exp(-9 * dt);
+    // 三个不同频率的正弦当作平滑噪声
+    this.shakeNoise = { x: Math.sin(this.t * 91), y: Math.sin(this.t * 77 + 1), z: Math.sin(this.t * 63 + 2) };
   },
 
   render() {
-    const rect = { x: 0, y: 0, w: W, h: H };
-    this.main.render(rect);
+    this.range.render();
     ctx.setTransform(Q, 0, 0, Q, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(glCanvas, 0, 0, W, H);
     if (game.state === 'menu') return;
-    this.main.drawHUD(ctx, rect);
-    this.drawOverlay(ctx);
-  },
-
-  drawOverlay(g) {
-    // 分数
-    txt(g, '得分', 54, 190, { size: 30, align: 'left', color: 'rgba(255,255,255,.7)', w: 600 });
-    txt(g, String(game.score), 54, 252, { size: 92, align: 'left', color: '#fff', w: 900, stroke: 6 });
-    if (game.combo > 1 && this.t - game.lastKill < 3) {
-      const a = 1 - clamp01((this.t - game.lastKill - 2.4) / 0.6);
-      box(g, 48, 372, 230, 58, 29, `rgba(255,90,54,${0.9 * a})`);
-      txt(g, `连杀 ×${Math.min(game.combo, 4)}`, 163, 402, { size: 34, color: '#fff', w: 800, alpha: a });
-    }
-    // 倒计时 + 关卡
-    const t = game.time, warn = t < 10 && game.state === 'play';
-    const pulse = warn ? 1 + 0.06 * Math.max(0, Math.sin(this.clock * 12)) : 1;
-    g.save(); g.translate(W / 2, 110); g.scale(pulse, pulse);
-    box(g, -150, -50, 300, 100, 50, warn ? 'rgba(229,36,59,.92)' : 'rgba(10,16,30,.75)', 'rgba(255,255,255,.25)');
-    txt(g, `⏱ ${t.toFixed(1)}`, 0, 2, { size: 58, color: '#fff', w: 900 });
-    g.restore();
-    txt(g, `Lv ${game.level + 1} · ${LEVELS[game.level].name}`, 54, 326, { size: 32, align: 'left', color: 'rgba(255,255,255,.75)', w: 800, stroke: 5 });
-    // 击杀飘字（屏幕中心偏下，不挡准星）
-    for (const p of game.pops) {
-      const u = easeBack(clamp01(p.t / 0.18)), a = 1 - clamp01((p.t - 0.8) / 0.3);
-      g.save(); g.globalAlpha = a; g.translate(W / 2, 1150 - p.t * 60); g.scale(u, u);
-      txt(g, p.text, 0, 0, { size: 96, color: p.head ? '#ff4d4d' : '#ffd24a', w: 900, stroke: 10, glow: p.head ? '#ff4d4d' : null });
-      txt(g, p.sub, 0, 76, { size: 40, color: '#fff', w: 800, stroke: 7 });
-      g.restore();
-    }
-    // 关卡横幅
-    if (game.banner) {
-      const b = game.banner, L = LEVELS[b.i], u = easeBack(clamp01(b.t / 0.35)), a = 1 - clamp01((b.t - 1.7) / 0.5);
-      g.save(); g.globalAlpha = a; g.translate(W / 2, 560); g.scale(u, u);
-      box(g, -130, -125, 260, 64, 32, ACC);
-      txt(g, `LEVEL ${b.i + 1}`, 0, -92, { size: 36, color: '#160803', w: 900 });
-      txt(g, L.name, 0, 0, { size: 96, color: '#fff', w: 900, stroke: 14, strokeColor: 'rgba(0,0,0,.6)' });
-      txt(g, L.en, 0, 78, { size: 34, color: YEL, w: 800, stroke: 6 });
-      g.restore();
-    }
-    // 新手提示
-    if (game.state === 'play' && game.shots === 0 && game.elapsed < 10) {
-      const a = 0.6 + 0.4 * Math.sin(this.clock * 4);
-      const lines = MOBILE ? ['拖动屏幕瞄准', '按住右下角按钮开火'] : (pointerLocked() ? ['移动鼠标瞄准 · 左键开火', '右键开镜 · R 换弹'] : ['拖动画面瞄准 · 空格/F 开火', 'A 开镜 · R 换弹']);
-      lines.forEach((l, i) => txt(g, l, W / 2, 1290 + i * 64, { size: 44, color: '#fff', w: 800, stroke: 9, alpha: a }));
-    }
-    if (this.reloading > 0) {
-      const u = 1 - this.reloading / RELOAD_T;
-      g.save(); g.lineWidth = 8; g.strokeStyle = 'rgba(255,255,255,.2)'; g.beginPath(); g.arc(W / 2, H / 2 + 120, 34, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = '#fff'; g.beginPath(); g.arc(W / 2, H / 2 + 120, 34, -Math.PI / 2, -Math.PI / 2 + u * Math.PI * 2); g.stroke(); g.restore();
-    }
-    if (game.state === 'ending') txt(g, '时间到！', W / 2, 560, { size: 120, color: '#fff', w: 900, stroke: 16 });
+    this.range.drawHUD(ctx);
+    drawOverlay(ctx);
   },
 };
 
-// ───────────────────────── 输入 ─────────────────────────
-// 触屏：任意位置拖动 = 转视角，轻点 = 单发；右下角按钮按住 = 连射
-// 桌面：开始后锁定鼠标（FPS 操作）；锁不上时退回“拖动瞄准 + 键盘开火”
-const scaleX = () => W / out.getBoundingClientRect().width;
+// ═════════════════════════ 9. 画面叠加 ═════════════════════════
+
+function drawOverlay(g) {
+  drawScore(g);
+  drawTimer(g);
+  for (const p of game.pops) drawKillPop(g, p);
+  if (game.banner) drawLevelBanner(g);
+  if (game.state === 'play' && game.shots === 0 && game.elapsed < 10) drawFirstHint(g);
+  if (app.reloading > 0) drawReloadRing(g);
+  if (game.state === 'ending') txt(g, '时间到！', W / 2, 560, { size: 120, color: '#fff', w: 900, stroke: 16 });
+}
+
+/** 左上角：分数、等级、连杀。 */
+function drawScore(g) {
+  txt(g, '得分', 54, 190, { size: 30, align: 'left', color: 'rgba(255,255,255,.7)', w: 600 });
+  txt(g, String(game.score), 54, 252, { size: 92, align: 'left', color: '#fff', w: 900, stroke: 6 });
+  txt(g, `Lv ${game.level + 1} · ${LEVELS[game.level].name}`, 54, 326,
+    { size: 32, align: 'left', color: 'rgba(255,255,255,.75)', w: 800, stroke: 5 });
+  const sinceKill = app.t - game.lastKill;
+  if (game.combo > 1 && sinceKill < 3) {
+    const alpha = 1 - clamp01((sinceKill - 2.4) / 0.6);
+    box(g, 48, 372, 230, 58, 29, `rgba(255,90,54,${0.9 * alpha})`);
+    txt(g, `连杀 ×${Math.min(game.combo, 4)}`, 163, 402, { size: 34, color: '#fff', w: 800, alpha });
+  }
+}
+
+/** 顶部倒计时，最后 10 秒变红并跳动。 */
+function drawTimer(g) {
+  const t = game.time, warn = t < 10 && game.state === 'play';
+  const pulse = warn ? 1 + 0.06 * Math.max(0, Math.sin(app.clock * 12)) : 1;
+  g.save();
+  g.translate(W / 2, 110);
+  g.scale(pulse, pulse);
+  box(g, -150, -50, 300, 100, 50, warn ? 'rgba(229,36,59,.92)' : 'rgba(10,16,30,.75)', 'rgba(255,255,255,.25)');
+  txt(g, `⏱ ${t.toFixed(1)}`, 0, 2, { size: 58, color: '#fff', w: 900 });
+  g.restore();
+}
+
+/** 击杀得分飘字：在屏幕中间偏下，不挡准星。 */
+function drawKillPop(g, p) {
+  const scale = easeBack(clamp01(p.t / 0.18)), alpha = 1 - clamp01((p.t - 0.8) / 0.3);
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(W / 2, 1150 - p.t * 60);
+  g.scale(scale, scale);
+  txt(g, p.text, 0, 0, { size: 96, color: p.head ? '#ff4d4d' : YEL, w: 900, stroke: 10, glow: p.head ? '#ff4d4d' : null });
+  txt(g, p.sub, 0, 76, { size: 40, color: '#fff', w: 800, stroke: 7 });
+  g.restore();
+}
+
+function drawLevelBanner(g) {
+  const b = game.banner, L = LEVELS[b.i];
+  const scale = easeBack(clamp01(b.t / 0.35)), alpha = 1 - clamp01((b.t - 1.7) / 0.5);
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(W / 2, 560);
+  g.scale(scale, scale);
+  box(g, -130, -125, 260, 64, 32, ACC);
+  txt(g, `LEVEL ${b.i + 1}`, 0, -92, { size: 36, color: '#160803', w: 900 });
+  txt(g, L.name, 0, 0, { size: 96, color: '#fff', w: 900, stroke: 14, strokeColor: 'rgba(0,0,0,.6)' });
+  txt(g, L.en, 0, 78, { size: 34, color: YEL, w: 800, stroke: 6 });
+  g.restore();
+}
+
+/** 还没开过枪时的操作提示，按设备和是否锁定了鼠标显示不同文字。 */
+function drawFirstHint(g) {
+  const alpha = 0.6 + 0.4 * Math.sin(app.clock * 4);
+  let lines;
+  if (MOBILE) lines = ['拖动屏幕瞄准', '按住右下角按钮开火'];
+  else if (pointerLocked()) lines = ['移动鼠标瞄准 · 左键开火', '右键开镜 · R 换弹'];
+  else lines = ['拖动画面瞄准 · 空格/F 开火', 'A 开镜 · R 换弹'];
+  lines.forEach((line, i) => txt(g, line, W / 2, 1290 + i * 64, { size: 44, color: '#fff', w: 800, stroke: 9, alpha }));
+}
+
+/** 准星下方的换弹进度环。 */
+function drawReloadRing(g) {
+  const progress = 1 - app.reloading / RELOAD_T, cx = W / 2, cy = H / 2 + 120;
+  g.save();
+  g.lineWidth = 8;
+  g.strokeStyle = 'rgba(255,255,255,.2)';
+  g.beginPath(); g.arc(cx, cy, 34, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = '#fff';
+  g.beginPath(); g.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); g.stroke();
+  g.restore();
+}
+
+// ═════════════════════════ 10. 输入和主循环 ═════════════════════════
+//
+// 触屏：任意位置拖动 = 转视角，轻点 = 单发；右下角按钮按住 = 连射。
+// 桌面：开始后锁定鼠标（FPS 操作）；锁不上时退回“拖动瞄准 + 键盘开火”。
+
 const pointerLocked = () => document.pointerLockElement === out;
 let wantLock = !MOBILE;
+
 function lockPointer() {
   if (!wantLock || pointerLocked()) return;
-  try { const p = out.requestPointerLock({ unadjustedMovement: true }); p?.catch?.(() => { try { out.requestPointerLock()?.catch?.(() => { wantLock = false; }); } catch { wantLock = false; } }); }
-  catch { wantLock = false; }
+  // 先试“原始鼠标输入”（不受系统加速度影响），不支持就退回普通锁定，再不行就放弃锁定
+  const fallback = () => {
+    try { out.requestPointerLock()?.catch?.(() => { wantLock = false; }); } catch { wantLock = false; }
+  };
+  try { out.requestPointerLock({ unadjustedMovement: true })?.catch?.(fallback); } catch { wantLock = false; }
 }
-function unlockPointer() { if (pointerLocked()) document.exitPointerLock(); }
-document.addEventListener('pointerlockchange', () => { if (!pointerLocked() && game.state === 'play') app.pause(); });
+
+function unlockPointer() {
+  if (pointerLocked()) document.exitPointerLock();
+}
+
+document.addEventListener('pointerlockchange', () => {
+  if (!pointerLocked() && game.state === 'play') app.pause();   // 按 Esc 解锁 = 暂停
+});
 document.addEventListener('pointerlockerror', () => { wantLock = false; });
 
-let look = null;
+let look = null;   // 正在拖动视角的那根手指 / 鼠标
 out.addEventListener('contextmenu', e => e.preventDefault());
 out.addEventListener('pointerdown', e => {
   if (game.state !== 'play') return;
@@ -1382,63 +1915,116 @@ out.addEventListener('pointerdown', e => {
   out.setPointerCapture(e.pointerId);
 });
 out.addEventListener('pointermove', e => {
-  if (pointerLocked()) { if (game.state === 'play') { const k = 1.15; app.look(e.movementX * k, e.movementY * k); } return; }
+  if (pointerLocked()) {
+    if (game.state === 'play') app.look(e.movementX * 1.15, e.movementY * 1.15);
+    return;
+  }
   if (!look || e.pointerId !== look.id) return;
-  const s = scaleX(), dx = (e.clientX - look.x) * s, dy = (e.clientY - look.y) * s;
-  look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
+  const scale = W / out.getBoundingClientRect().width;
+  const dx = (e.clientX - look.x) * scale, dy = (e.clientY - look.y) * scale;
+  look.x = e.clientX;
+  look.y = e.clientY;
+  look.moved += Math.abs(dx) + Math.abs(dy);
   if (game.state === 'play') app.look(dx * 1.1, dy * 1.1);
 });
 out.addEventListener('pointerup', e => {
-  if (pointerLocked()) { if (e.button === 0) app.held = false; else if (e.button === 2) app.adsT = 0; return; }
+  if (pointerLocked()) {
+    if (e.button === 0) app.held = false;
+    else if (e.button === 2) app.adsT = 0;
+    return;
+  }
   if (!look || e.pointerId !== look.id) return;
+  // 几乎没动、很快抬起 = 轻点 = 打一发
   if (look.moved < 14 && performance.now() - look.t < 300 && game.state === 'play') app.burstLeft = 1;
   look = null;
 });
-out.addEventListener('pointercancel', e => { if (look && e.pointerId === look.id) look = null; });
+out.addEventListener('pointercancel', e => {
+  if (look && e.pointerId === look.id) look = null;
+});
 
-// 触屏按钮
-function holdBtn(id, down, up) {
+/** 触屏按钮：按下 down()，松开 up()。 */
+function holdButton(id, down, up) {
   const el = document.getElementById(id);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); Sound.init(); el.setPointerCapture(e.pointerId); el.classList.add('on'); down(); });
-  const end = () => { el.classList.remove('on'); up?.(); };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    Sound.init();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('on');
+    down();
+  });
+  const end = () => {
+    el.classList.remove('on');
+    up?.();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
-holdBtn('fireBtn', () => { if (game.state === 'play') app.held = true; }, () => { app.held = false; });
-holdBtn('adsBtn', () => { app.adsT = app.adsT ? 0 : 1; document.getElementById('adsBtn').classList.toggle('lit', !!app.adsT); });
-holdBtn('reloadBtn', () => app.startReload());
+holdButton('fireBtn', () => { if (game.state === 'play') app.held = true; }, () => { app.held = false; });
+holdButton('adsBtn', () => {
+  app.adsT = app.adsT ? 0 : 1;
+  document.getElementById('adsBtn').classList.toggle('lit', !!app.adsT);
+});
+holdButton('reloadBtn', () => app.startReload());
 
 document.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (e.code === 'Escape') { app.pause(); return; }
-  if (e.code === 'KeyP') { if (game.state === 'paused') app.resume(); else app.pause(); return; }
-  if ((e.code === 'Enter' || e.code === 'Space') && (game.state === 'menu' || game.state === 'over')) { e.preventDefault(); app.start(); return; }
+  if (e.code === 'KeyP') {
+    if (game.state === 'paused') app.resume();
+    else app.pause();
+    return;
+  }
+  if ((e.code === 'Enter' || e.code === 'Space') && (game.state === 'menu' || game.state === 'over')) {
+    e.preventDefault();
+    app.start();
+    return;
+  }
   if (game.state !== 'play') return;
   Sound.init();
-  if (e.code === 'Space' || e.code === 'KeyF') { e.preventDefault(); app.held = true; }
-  else if (e.code === 'KeyR') app.startReload();
-  else if (e.code === 'KeyA' || e.code === 'KeyE') app.adsT = app.adsT ? 0 : 1;
-  else if (e.code.startsWith('Arrow')) { const k = 40; app.look(e.code === 'ArrowLeft' ? -k : e.code === 'ArrowRight' ? k : 0, e.code === 'ArrowUp' ? -k : e.code === 'ArrowDown' ? k : 0); }
+  if (e.code === 'Space' || e.code === 'KeyF') {
+    e.preventDefault();
+    app.held = true;
+  } else if (e.code === 'KeyR') {
+    app.startReload();
+  } else if (e.code === 'KeyA' || e.code === 'KeyE') {
+    app.adsT = app.adsT ? 0 : 1;
+  } else if (e.code.startsWith('Arrow')) {
+    const step = 40;
+    const dx = e.code === 'ArrowLeft' ? -step : e.code === 'ArrowRight' ? step : 0;
+    const dy = e.code === 'ArrowUp' ? -step : e.code === 'ArrowDown' ? step : 0;
+    app.look(dx, dy);
+  }
 });
-document.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'KeyF') app.held = false; });
+document.addEventListener('keyup', e => {
+  if (e.code === 'Space' || e.code === 'KeyF') app.held = false;
+});
 
-// ───────────────────────── 外壳 ─────────────────────────
-chrome({ onMute: m => applyMute(m), onPause: () => app.pause(), canPause: () => game.state === 'play' });
-function applyMute(m = Sound.muted) { Sound.muted = m; if (Sound.master) Sound.master.gain.value = m ? 0 : 0.85; }
+chrome({
+  onMute: m => Sound.setMuted(m),
+  onPause: () => app.pause(),
+  canPause: () => game.state === 'play',
+});
 document.getElementById('startBtn').addEventListener('click', () => app.start());
 document.getElementById('againBtn').addEventListener('click', () => app.start());
 document.getElementById('resumeBtn').addEventListener('click', () => app.resume());
-document.getElementById('quitBtn').addEventListener('click', () => { game.state = 'menu'; show('menu'); });
+document.getElementById('quitBtn').addEventListener('click', () => {
+  game.state = 'menu';
+  show('menu');
+});
 document.getElementById('bestMenu').textContent = best.get('shooter');
 show('menu');
 
-// ───────────────────────── 主循环 ─────────────────────────
 app.init();
-window.app = app; window.game = game;  // 方便在控制台调试
+window.app = app;   // 方便在控制台里调试、调参
+window.game = game;
+
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  app.update(dt); app.render();
+  const dt = Math.min(0.05, (now - last) / 1000);   // 切回前台时不要一下跳太多
+  last = now;
+  app.update(dt);
+  app.render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

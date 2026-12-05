@@ -28,7 +28,20 @@ python3 -m http.server 8000
 
 ### 代码结构
 
-`index.html` 从上到下：样式 → 菜单 → 外壳（画质、最高分、暂停 / 静音）→ 常量 → 物理（不依赖渲染，可以无头模拟）→ WebAudio 合成音效 → 程序化贴图 → 粒子 → 场景 → 游戏规则和难度表 → 输入 → 主循环。
+`index.html` 只有一个文件，样式和菜单在前，脚本按编号分成 10 段，每段开头有 `═══ N. … ═══` 分隔注释：
+
+1. 外壳（画质、最高分、暂停 / 静音）
+2. 常量
+3. WebAudio 合成音效
+4. 程序化贴图
+5. 粒子
+6. 靶人
+7. 靶场（射线检测、后坐力、准星）
+8. 游戏规则和难度表 `LEVELS`
+9. 画面叠加（得分、计时、换弹圈）
+10. 输入和主循环
+
+调试时可以在控制台里用 `window.app` 和 `window.game` 查看状态。
 
 想调难度，改 `LEVELS`（距离、横移速度、散布）和 `PTS`（各部位得分）。
 
@@ -64,7 +77,20 @@ Then open <http://localhost:8000/>. Three.js loads from the jsDelivr CDN, so the
 
 ### Code layout
 
-`index.html` reads top to bottom: styles → menus → shell (render quality, best score, pause / mute) → constants → physics (render-independent, can run headless) → WebAudio synthesized sounds → procedural textures → particles → scene → game rules and difficulty table → input → main loop.
+Everything is in `index.html`: styles and menus first, then a script split into 10 numbered sections, each opened by a `═══ N. … ═══` divider comment:
+
+1. shell (render quality, best score, pause / mute)
+2. constants
+3. WebAudio synthesized sounds
+4. procedural textures
+5. particles
+6. target dummies
+7. range (raycast hits, recoil, crosshair)
+8. game rules and the `LEVELS` difficulty table
+9. HUD overlay (score, timer, reload ring)
+10. input and main loop
+
+In the console, `window.app` and `window.game` expose the live state for debugging.
 
 To tune difficulty, edit `LEVELS` (distance, strafe speed, bloom) and `PTS` (points per body part).
 
