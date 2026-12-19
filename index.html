@@ -4,153 +4,205 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#07090f">
-<meta name="description" content="60 秒靶场：射线判定、固定弹道后坐力、分部位碰撞盒的 Three.js 射击小游戏。">
-<title>60 秒靶场 · Range Rush</title>
+<meta name="description" content="王牌靶场：第一人称射击 Three.js 小游戏。30 个关卡、人质靶、会躲的靶、重甲靶，外加 60 秒挑战模式。">
+<title>王牌靶场 · Range Rush</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>">
+<link rel="stylesheet" href="shell.css">
 <style>
-/* 外壳样式：9:16 竖屏舞台 + 菜单浮层 */
-:root { --bg: #07090f; --acc: #ff5a36; --ink: #fff; --dim: rgba(255,255,255,.66); }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
-  font-family: -apple-system, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
-  -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
-body { display: flex; align-items: center; justify-content: center; }
+:root { --acc: #ff5a36; --ink-on-acc: #1e0703; }
+#out { cursor: crosshair; }
 
-#stage { position: relative; container-type: size;
-  width: min(100vw, 100dvh * 9 / 16); height: min(100dvh, 100vw * 16 / 9); }
-#out { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-#out:active { cursor: grabbing; }
+/* 首页的准星动画 */
+.scope-hero { position: relative; width: 36cqw; height: 36cqw; margin: 0 auto 2cqh; border-radius: 50%;
+  border: .9cqw solid rgba(255,255,255,.85); box-shadow: 0 0 0 1.6cqw rgba(255,90,54,.18), 0 0 8cqw rgba(255,90,54,.35);
+  background: radial-gradient(circle, rgba(255,90,54,.18), rgba(10,14,24,.2) 70%); animation: sway 3.2s ease-in-out infinite; }
+.scope-hero::before, .scope-hero::after { content: ''; position: absolute; background: rgba(255,255,255,.85); }
+.scope-hero::before { left: 50%; top: 8%; bottom: 8%; width: .6cqw; transform: translateX(-50%); }
+.scope-hero::after { top: 50%; left: 8%; right: 8%; height: .6cqw; transform: translateY(-50%); }
+.scope-hero i { position: absolute; left: 50%; top: 50%; width: 3cqw; height: 3cqw; margin: -1.5cqw; border-radius: 50%;
+  background: var(--acc); box-shadow: 0 0 3cqw var(--acc); z-index: 1; animation: blink 1.2s ease-in-out infinite; }
+@keyframes sway { 0%,100% { transform: translate(-1.5cqw, .6cqh) rotate(-2deg); } 50% { transform: translate(1.5cqw, -.6cqh) rotate(2deg); } }
+@keyframes blink { 50% { transform: scale(.7); opacity: .7; } }
 
-/* 右上角小按钮 */
-#chrome { position: absolute; top: 2.2cqh; right: 3cqw; display: flex; gap: 2cqw; z-index: 5; }
-#chrome button { width: 10cqw; height: 10cqw; border-radius: 50%; border: 1px solid rgba(255,255,255,.22);
-  background: rgba(10,14,24,.55); color: #fff; font-size: 4.6cqw; cursor: pointer; display: grid; place-items: center;
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-#chrome button:hover { border-color: var(--acc); }
-body:not(.playing) #pauseBtn { display: none; }
+/* 触屏按钮 */
+.pad { position: absolute; z-index: 4; display: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+  background: rgba(10,14,24,.45); color: #fff; font-weight: 900; touch-action: none;
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); place-items: center; text-align: center; line-height: 1.1; }
+body.touch[data-screen="play"] .pad { display: grid; }
+#fireBtn { right: 5cqw; bottom: 3.5cqh; width: 23cqw; height: 23cqw; font-size: 4.4cqw; border-color: rgba(255,90,54,.85);
+  background: radial-gradient(circle at 50% 40%, rgba(255,90,54,.55), rgba(120,20,8,.55)); }
+#adsBtn { right: 31cqw; bottom: 4cqh; width: 15cqw; height: 15cqw; font-size: 3.4cqw; }
+#reloadBtn { right: 49cqw; bottom: 4cqh; width: 15cqw; height: 15cqw; font-size: 3.4cqw; }
+.pad.on { transform: scale(.93); background: rgba(255,90,54,.8); }
+.pad.lit { background: rgba(79,210,255,.6); border-color: #4fd2ff; }
+.pad small { display: block; font-size: .7em; opacity: .75; font-weight: 700; }
 
-/* 浮层：开始 / 暂停 / 结束 */
-.overlay { position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-  background: rgba(5,8,16,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  opacity: 0; pointer-events: none; transition: opacity .25s ease; }
-.overlay.show { opacity: 1; pointer-events: auto; }
-.card { width: 84cqw; text-align: center; transform: translateY(2cqh) scale(.97); transition: transform .35s cubic-bezier(.2,.9,.3,1.2); }
-.overlay.show .card { transform: none; }
-.tag { display: inline-block; padding: .6cqh 3cqw; border-radius: 99px; background: var(--acc); color: #160a03;
-  font-weight: 900; font-size: 3.4cqw; letter-spacing: .05em; }
-.card h1 { margin: 2cqh 0 0; font-size: 13cqw; font-weight: 900; line-height: 1.05; letter-spacing: .02em; }
-.card .en { margin: .6cqh 0 0; color: var(--dim); font-size: 3.6cqw; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; }
-.how { list-style: none; padding: 0; margin: 4cqh 0 0; text-align: left; display: grid; gap: 1.4cqh; }
-.how li { display: flex; gap: 3cqw; align-items: flex-start; font-size: 3.9cqw; line-height: 1.45;
-  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 3.5cqw; padding: 1.4cqh 3.5cqw; }
-.how li b { color: var(--acc); }
-.how li small { display: block; color: var(--dim); font-size: 3.1cqw; }
-.how .ic { font-size: 5.4cqw; line-height: 1.2; }
-.primary { margin-top: 4.5cqh; width: 100%; padding: 2.2cqh 0; border: 0; border-radius: 99px; cursor: pointer;
-  background: var(--acc); color: #160a03; font: 900 5.6cqw/1 inherit; letter-spacing: .1em;
-  box-shadow: 0 1cqh 4cqh color-mix(in srgb, var(--acc) 45%, transparent); transition: transform .12s; }
-.primary:active { transform: scale(.97); }
-.primary:disabled { opacity: .55; cursor: wait; }
-.ghost { margin-top: 1.6cqh; width: 100%; padding: 1.8cqh 0; border-radius: 99px; cursor: pointer;
-  background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); font: 700 4.2cqw/1 inherit; }
-.best { margin: 2.4cqh 0 0; color: var(--dim); font-size: 3.6cqw; }
-.best b { color: #ffd24a; font-size: 4.4cqw; }
-
-.big { margin: 1cqh 0 0; font-size: 24cqw; font-weight: 900; line-height: 1; color: #fff;
-  text-shadow: 0 0 6cqw color-mix(in srgb, var(--acc) 70%, transparent); }
-.newbest { display: none; margin-top: 1cqh; color: #ffd24a; font-weight: 900; font-size: 4.4cqw; }
-.newbest.on { display: block; animation: pop .5s cubic-bezier(.2,.9,.3,1.4); }
-@keyframes pop { from { transform: scale(.4); opacity: 0; } }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2cqw; margin-top: 3.5cqh; }
-.stats div { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 3cqw; padding: 1.6cqh 0; }
-.stats b { display: block; font-size: 6.4cqw; font-weight: 900; }
-.stats span { color: var(--dim); font-size: 3.1cqw; }
-
-@media (prefers-reduced-motion: reduce) { .overlay, .card { transition: none; } .newbest.on { animation: none; } }
-</style>
-<style>
-  /* 靶场专用：准星光标、触屏按钮、键位提示 */
-  #out { cursor: crosshair; }
-  .pad { position: absolute; z-index: 4; display: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
-    background: rgba(10,14,24,.45); color: #fff; font-weight: 900; touch-action: none;
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); place-items: center; text-align: center; line-height: 1.1; }
-  body.touch.playing .pad { display: grid; }
-  #fireBtn { right: 5cqw; bottom: 3.5cqh; width: 23cqw; height: 23cqw; font-size: 4.4cqw; border-color: rgba(255,90,54,.85);
-    background: radial-gradient(circle at 50% 40%, rgba(255,90,54,.55), rgba(120,20,8,.55)); }
-  #adsBtn { right: 31cqw; bottom: 4cqh; width: 15cqw; height: 15cqw; font-size: 3.4cqw; }
-  #reloadBtn { right: 49cqw; bottom: 4cqh; width: 15cqw; height: 15cqw; font-size: 3.4cqw; }
-  .pad.on { transform: scale(.93); background: rgba(255,90,54,.8); }
-  .pad.lit { background: rgba(79,210,255,.6); border-color: #4fd2ff; }
-  .pad small { display: block; font-size: .7em; opacity: .75; font-weight: 700; }
-  body.touch .keys { display: none; }
-  .keys { margin-top: 2cqh; color: var(--dim); font-size: 3.2cqw; line-height: 1.7; }
-  kbd { display: inline-block; min-width: 5cqw; padding: 0 1.2cqw; border: 1px solid rgba(255,255,255,.3); border-radius: 1cqw; font: 700 3cqw/1.6 inherit; }
+/* 商店里的枪皮肤是横向的长条 */
+.gun-swatch { width: 100%; height: 16cqw; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.item.locked .gun-swatch { filter: brightness(.8) saturate(.8); }
+.seg { display: flex; gap: 1.4cqw; }
+.seg button { border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--dim); border-radius: 99px;
+  padding: .8cqh 3cqw; font-size: 3.4cqw; font-weight: 800; cursor: pointer; }
+.seg button.on { background: var(--acc); color: var(--ink-on-acc); border-color: transparent; }
+.keys { margin-top: 1.4cqh; color: var(--dim); font-size: 3cqw; line-height: 1.7; text-align: center; }
+body.touch .keys { display: none; }
+kbd { display: inline-block; min-width: 4.6cqw; padding: 0 1.2cqw; border: 1px solid rgba(255,255,255,.3); border-radius: 1cqw; font: 700 2.8cqw/1.6 inherit; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 </head>
-<body>
+<body data-screen="home">
 <div id="stage">
   <canvas id="out"></canvas>
+  <div id="toasts"></div>
   <div class="pad" id="reloadBtn">换弹<small>RELOAD</small></div>
   <div class="pad" id="adsBtn">开镜<small>ADS</small></div>
   <div class="pad" id="fireBtn">开火<small>FIRE</small></div>
 
-  <div id="menu" class="overlay show">
-    <div class="card">
-      <span class="tag">游戏拆解 · 可玩版</span>
-      <h1>60 秒靶场</h1>
+  <div id="hudBtns">
+    <button class="icon-btn" id="pauseBtn" aria-label="暂停 Pause">⏸</button>
+  </div>
+
+  <!-- 首页 -->
+  <section id="home" class="screen dim show">
+    <div class="topbar">
+      <span class="coins" id="homeCoins"><span class="coin">¥</span><span class="n">0</span></span>
+      <span class="sp"></span>
+      <button class="icon-btn" id="dailyBtn" aria-label="每日奖励 Daily reward">🎁</button>
+      <button class="icon-btn" id="settingsBtn" aria-label="设置 Settings">⚙️</button>
+    </div>
+    <div class="logo">
+      <div class="scope-hero" aria-hidden="true"><i></i></div>
+      <span class="kicker">30 关 · 人质救援 · 60 秒挑战</span>
+      <h1>王牌靶场</h1>
       <p class="en">Range Rush</p>
-      <ul class="how">
-        <li><span class="ic">🎯</span><span>准星指哪打哪：子弹是一条<b>瞬间到达的射线</b><small>Hitscan: the bullet is an instant ray from the crosshair.</small></span></li>
-        <li><span class="ic">↕️</span><span>连射会按<b>固定路线</b>往上跳，往下拉就能<b>压枪</b><small>Fixed recoil pattern. Pull down to control it.</small></span></li>
-        <li><span class="ic">💀</span><span>打身体 4 枪，<b>爆头 1 枪</b>；连杀分数翻倍<small>4 body shots or 1 headshot. Chain kills for a multiplier.</small></span></li>
-      </ul>
-      <p class="keys" id="keysHint">桌面：鼠标瞄准 · 左键开火 · 右键开镜 · <kbd>R</kbd> 换弹 · <kbd>Esc</kbd> 暂停</p>
-      <button class="primary" id="startBtn" disabled>加载中… LOADING</button>
-      <p class="best">最高分 BEST <b id="bestMenu">0</b></p>
     </div>
-  </div>
-
-  <div id="paused" class="overlay">
-    <div class="card">
-      <h1>暂停</h1><p class="en">Paused</p>
-      <button class="primary" id="resumeBtn">继续 RESUME</button>
-      <button class="ghost" id="quitBtn">回到菜单 Menu</button>
-    </div>
-  </div>
-
-  <div id="over" class="overlay">
-    <div class="card">
-      <span class="tag">时间到 · TIME UP</span>
-      <div class="big" id="finalScore">0</div>
-      <div class="newbest" id="newBest">新纪录！NEW BEST</div>
-      <div class="stats">
-        <div><b id="stKills">0</b><span>击杀 Kills</span></div>
-        <div><b id="stAcc">–</b><span>命中率 Accuracy</span></div>
-        <div><b id="stHead">–</b><span>爆头率 Headshots</span></div>
+    <div class="menu">
+      <button class="btn primary big" id="playBtn"><span class="col">闯关<small id="playSub">第 1 关</small></span></button>
+      <div class="row">
+        <button class="btn second" id="challengeBtn"><span class="col">⏱ 60 秒挑战<small id="challengeBest">最高 0</small></span></button>
+        <button class="btn second" id="shopBtn"><span class="col">🎨 枪皮肤<small id="shopSub">8 款</small></span></button>
       </div>
-      <button class="primary" id="againBtn">再来一局 AGAIN</button>
-      <p class="best">最高分 BEST <b id="bestOver">0</b></p>
+      <p class="keys">桌面：鼠标瞄准 · 左键开火 · 右键开镜 · <kbd>R</kbd> 换弹 · <kbd>Esc</kbd> 暂停</p>
     </div>
-  </div>
+  </section>
+
+  <!-- 选关 -->
+  <section id="levels" class="screen solid">
+    <div class="topbar">
+      <button class="icon-btn" data-back="home" aria-label="返回 Back">←</button>
+      <span class="sp"></span>
+      <span class="coins" id="levelCoins"><span class="coin">¥</span><span class="n">0</span></span>
+    </div>
+    <div style="width:100%">
+      <h2>选择关卡</h2>
+      <div class="chapters" id="chapterTabs"></div>
+      <p class="chapter-info" id="chapterInfo"></p>
+      <div class="grid" id="levelGrid"></div>
+    </div>
+  </section>
+
+  <!-- 关卡说明 -->
+  <section id="brief" class="screen dim">
+    <div class="topbar"><button class="icon-btn" data-back="levels" aria-label="返回 Back">←</button></div>
+    <div class="panel brief">
+      <div class="num" id="briefNum">LEVEL 1</div>
+      <h2 id="briefName">新兵报到</h2>
+      <p class="sub" id="briefGoal"></p>
+      <ul class="goal-list" id="briefStars"></ul>
+      <div class="mods" id="briefMods"></div>
+      <p class="tip" id="briefTip"></p>
+      <button class="btn primary big" id="briefGo" style="margin-top:3cqh">开始</button>
+    </div>
+  </section>
+
+  <!-- 暂停 -->
+  <section id="paused" class="screen dim">
+    <div class="panel" style="text-align:center">
+      <h2>暂停</h2>
+      <div class="menu" style="margin-top:3cqh">
+        <button class="btn primary" id="resumeBtn">继续</button>
+        <button class="btn second" id="restartBtn">重新开始</button>
+        <button class="btn second" id="quitBtn">退出</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 结算 -->
+  <section id="result" class="screen dim">
+    <div class="panel">
+      <div class="result-title" id="resTitle">过关！</div>
+      <div class="big-stars" id="resStars"><i class="star">★</i><i class="star mid">★</i><i class="star">★</i></div>
+      <div class="score-big" id="resScore">0</div>
+      <div class="score-sub" id="resSub">得分</div>
+      <div class="newbest" id="resBest">新纪录！</div>
+      <div class="stats">
+        <div><b id="stKills">0</b><span>击杀</span></div>
+        <div><b id="stAcc">–</b><span>命中率</span></div>
+        <div><b id="stHead">–</b><span>爆头率</span></div>
+      </div>
+      <div class="reward"><span class="coin">¥</span>+<span id="resCoins">0</span></div>
+      <div class="menu" style="margin-top:2.6cqh">
+        <button class="btn gold" id="adBtn" hidden>▶ 看广告 · 奖励翻倍</button>
+        <button class="btn primary" id="nextBtn">下一关</button>
+        <div class="row">
+          <button class="btn second" id="retryBtn">再来一次</button>
+          <button class="btn second" id="menuBtn">关卡</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 商店 -->
+  <section id="shop" class="screen solid">
+    <div class="topbar">
+      <button class="icon-btn" data-back="home" aria-label="返回 Back">←</button>
+      <span class="sp"></span>
+      <span class="coins" id="shopCoins"><span class="coin">¥</span><span class="n">0</span></span>
+    </div>
+    <div style="width:100%">
+      <h2>枪皮肤</h2>
+      <p class="sub">只改外观，不影响手感。闯关和挑战都能赚金币。</p>
+      <div class="shop-grid" id="shopGrid" style="grid-template-columns:repeat(2,1fr)"></div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section id="settings" class="screen dim">
+    <div class="topbar"><button class="icon-btn" data-back="home" aria-label="返回 Back">←</button></div>
+    <div class="panel">
+      <h2>设置</h2>
+      <div style="margin-top:2cqh">
+        <div class="toggle">音乐<button class="switch" id="swMusic" aria-label="音乐"></button></div>
+        <div class="toggle">音效<button class="switch" id="swSfx" aria-label="音效"></button></div>
+        <div class="toggle">震动<button class="switch" id="swHaptic" aria-label="震动"></button></div>
+        <div class="toggle">辅助瞄准<button class="switch" id="swAssist" aria-label="辅助瞄准"></button></div>
+        <div class="toggle">灵敏度<span class="seg" id="sensSeg"><button data-sens="0">低</button><button data-sens="1">中</button><button data-sens="2">高</button></span></div>
+      </div>
+      <button class="btn second" id="resetBtn" style="margin-top:2.4cqh;font-size:3.8cqw">清除存档</button>
+      <p class="credits">辅助瞄准：准星压在敌人身上时会变“粘”，并轻轻跟着移动。<br>代码 MIT 开源 · 3D 用 Three.js · 模型和贴图 CC0</p>
+    </div>
+  </section>
+
+  <div id="loading"><div style="text-align:center"><div style="font-size:12cqw">🎯</div><div class="bar"><i></i></div></div></div>
 </div>
 
 <script type="module">
-// 60 秒靶场 · Range Rush
+// 王牌靶场 · Range Rush
 //
 // 文件从上到下：
-//   1. 外壳     画质、最高分、浮层、暂停 / 静音按钮
+//   1. 外壳     存档、音频、震动、广告接口都在 shell.js；这里只放画质和存档字段
 //   2. 常量     视角、弹匣、射速、伤害倍率、弹道路线 PATTERN
-//   3. 音效     全部用 WebAudio 现场合成：枪声 = 咔（机械）+ 砰（低频）+ 回响
+//   3. 音效     assets/sfx 里的音频文件，按事件挑一个播放
 //   4. 贴图和模型 靶纸、弹孔、火光用 canvas 画；墙地贴图、天空、士兵、AK、木箱油桶是 CC0 素材（assets/）
 //   5. 粒子     火花、灰尘
-//   6. 靶人     Dummy：士兵模型 + 分部位碰撞盒 + 受击弹簧 + 倒地
-//   7. 靶场     Range：沙色院落场景、第一人称枪、射线判定、弹孔、弹壳、弹光、HUD
-//   8. 游戏规则 难度表 LEVELS、开火、后坐力、换弹、得分、计时
-//   9. 画面叠加 分数、倒计时、击杀飘字、关卡横幅
-//  10. 输入和主循环
+//   6. 靶人     Dummy：士兵模型 + 分部位碰撞盒 + 受击弹簧 + 倒地 / 缩回去；人质换一身颜色
+//   7. 靶场     Range：沙色院落场景、第一人称枪（可换皮肤）、射线判定、弹孔、弹壳、弹光、HUD
+//   8. 关卡     30 关的关卡表 STAGES、60 秒挑战难度表 CHALLENGE、开火、后坐力、换弹、得分、出靶
+//   9. 画面叠加 分数、星级进度、倒计时、击杀飘字、关卡横幅
+//  10. 页面     首页、选关、关卡说明、结算、商店、设置、每日奖励
+//  11. 输入和主循环
 //
 // 坐标系：米为单位，y 向上，玩家站在原点朝 -z 看。
 // 视角用 yaw（左右）/ pitch（上下）两个角度表示；后坐力叠加在这两个角度上。
@@ -160,6 +212,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { Save, Audio, Haptics, Ads, $, showScreen, countUp, toast, sleep, starsHTML, today } from './shell.js';
 
 // ═════════════════════════ 1. 外壳 ═════════════════════════
 
@@ -176,56 +229,21 @@ function quality() {
   return Math.round(q * 100) / 100;
 }
 
-/** 最高分存在 localStorage；隐私模式下读写失败就当没有。 */
-const best = {
-  get(key) {
-    try { return +localStorage.getItem('gd:' + key) || 0; } catch { return 0; }
-  },
-  set(key, value) {
-    try { localStorage.setItem('gd:' + key, String(value)); } catch { /* 隐私模式 */ }
-  },
-};
-
-/** 显示某个浮层（menu / paused / over），传 null 表示进入游戏画面。 */
-function show(id) {
-  for (const o of document.querySelectorAll('.overlay')) {
-    o.classList.toggle('show', o.id === id);
-    o.inert = o.id !== id;
-  }
-  document.body.classList.toggle('playing', !id);
-}
-
-/** 右上角的暂停 + 静音按钮；切到后台时自动暂停。 */
-function chrome({ onMute, onPause, canPause }) {
-  const wrap = document.createElement('div');
-  wrap.id = 'chrome';
-  wrap.innerHTML =
-    '<button id="pauseBtn" aria-label="暂停 Pause">⏸</button>' +
-    '<button id="muteBtn" aria-label="静音 Mute">🔊</button>';
-  document.getElementById('stage').appendChild(wrap);
-
-  let muted = false;
-  try { muted = localStorage.getItem('gd:muted') === '1'; } catch {}
-  const muteBtn = wrap.querySelector('#muteBtn');
-  const apply = () => {
-    muteBtn.textContent = muted ? '🔇' : '🔊';
-    onMute(muted);
-  };
-  muteBtn.addEventListener('click', e => {
-    e.stopPropagation();
-    muted = !muted;
-    try { localStorage.setItem('gd:muted', muted ? '1' : '0'); } catch {}
-    apply();
-  });
-  wrap.querySelector('#pauseBtn').addEventListener('click', e => {
-    e.stopPropagation();
-    onPause();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && canPause()) onPause();
-  });
-  apply();
-}
+const save = new Save('range', {
+  coins: 0,
+  stars: [],              // 每关拿到的星数
+  bestScore: [],          // 每关最高分
+  challengeBest: 0,
+  skins: ['classic'],     // 已买的枪皮肤
+  skin: 'classic',
+  music: true, sfx: true, haptics: true,
+  assist: MOBILE,         // 辅助瞄准：触屏默认开
+  sens: 1,                // 灵敏度档位 0 / 1 / 2
+  daily: { last: '', streak: 0 },
+});
+// 旧版只存了一个最高分
+try { const old = +localStorage.getItem('gd:shooter'); if (old > save.get('challengeBest')) save.set('challengeBest', old); } catch {}
+const SENS = [0.75, 1, 1.3];
 
 // ═════════════════════════ 2. 常量 ═════════════════════════
 
@@ -302,114 +320,51 @@ const spring = (s, k, c, dt) => {
   s.p += s.v * dt;
 };
 
-// ═════════════════════════ 3. 音效（WebAudio 合成）═════════════════════════
+
+// ═════════════════════════ 3. 音效 ═════════════════════════
+//
+// 音频文件在 assets/sfx/。每个游戏事件挑一个样本播放；
+// 同一个样本每次随机一点点音高，连射时听起来不会像复读机。
+
+const audio = new Audio('assets/sfx/', [
+  'shot', 'shot_dry', 'shell', 'hit', 'headshot', 'kill', 'empty', 'reload',
+  'pop', 'whiz', 'thud', 'slowmo', 'ding', 'buzzer',
+], { music: 'bgm', sfxOn: save.get('sfx'), musicOn: save.get('music') });
+Haptics.on = save.get('haptics');
 
 const Sound = {
-  ctx: null, master: null, noiseBuffer: null, muted: false,
-
-  /** 浏览器要求用户点过之后才能出声，所以第一次点击时再初始化。 */
-  init() {
-    if (this.ctx) { this.ctx.resume(); return; }
-    const c = this.ctx = new AudioContext();
-    // 压缩器：连射时很多声音叠在一起也不会爆音
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -10;
-    comp.ratio.value = 6;
-    comp.attack.value = 0.002;
-    comp.release.value = 0.15;
-    this.master = c.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.85;
-    this.master.connect(comp);
-    comp.connect(c.destination);
-    const n = c.sampleRate * 1.5;
-    this.noiseBuffer = c.createBuffer(1, n, c.sampleRate);
-    const data = this.noiseBuffer.getChannelData(0);
-    for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
-  },
-  setMuted(m) {
-    this.muted = m;
-    if (this.master) this.master.gain.value = m ? 0 : 0.85;
-  },
-
-  /** 音量包络：attack 秒内升到 peak，再在 dur 秒内衰减到无声。 */
-  envelope(gain, t, attack, peak, dur) {
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(peak, t + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  },
-  /** 滤波噪声。每次随机播放速度和起点，连射时不会听起来一模一样。 */
-  noise(filterType, f0, f1, q, peak, dur, attack = 0.004, delay = 0) {
-    if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime + delay;
-    const src = c.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    src.playbackRate.value = 0.8 + Math.random() * 0.4;
-    const filter = c.createBiquadFilter();
-    filter.type = filterType;
-    filter.Q.value = q;
-    filter.frequency.setValueAtTime(f0, t);
-    filter.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const gain = c.createGain();
-    this.envelope(gain, t, attack, peak, dur);
-    src.connect(filter).connect(gain).connect(this.master);
-    src.start(t, Math.random() * 0.3);
-    src.stop(t + dur + 0.05);
-  },
-  tone(wave, f0, f1, peak, dur, attack = 0.003, delay = 0) {
-    if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime + delay;
-    const osc = c.createOscillator();
-    osc.type = wave;
-    osc.frequency.setValueAtTime(f0, t);
-    osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const gain = c.createGain();
-    this.envelope(gain, t, attack, peak, dur);
-    osc.connect(gain).connect(this.master);
-    osc.start(t);
-    osc.stop(t + dur + 0.05);
-  },
-
-  /** 枪声三层：咔（机械）+ 砰（低频冲击）+ 回响。lowAmmo 时多一声高频“叮”，提醒子弹快没了。 */
+  init() { audio.unlock(); },
+  /** 枪声；子弹快没了时叠一声干涩的机械声提醒。 */
   shot(lowAmmo) {
-    this.noise('highpass', 4200, 2400, 0.8, 0.42, 0.05, 0.001);      // 咔
-    this.tone('square', 900, 280, 0.05, 0.03, 0.001);
-    this.tone('sine', 165, 38, 0.95, 0.2, 0.002);                    // 砰
-    this.noise('lowpass', 2600, 180, 0.7, 0.85, 0.12, 0.002);
-    this.noise('bandpass', 1100, 320, 0.9, 0.15, 0.75, 0.03, 0.02);  // 回响
-    if (lowAmmo) {
-      this.tone('triangle', 3300, 3150, 0.12, 0.08, 0.001, 0.012);
-      this.noise('highpass', 7000, 6000, 1, 0.1, 0.06, 0.001, 0.01);
-    }
+    audio.play('shot', { vol: 0.75, vary: 0.06, gap: 0 });
+    if (lowAmmo) audio.play('shot_dry', { vol: 0.35, rate: 1.3, gap: 0 });
   },
-  hit() {
-    this.tone('square', 2100, 1950, 0.07, 0.035);
-    this.noise('highpass', 6500, 5000, 0.8, 0.12, 0.03);
+  shell() { audio.play('shell', { vol: 0.22, delay: 0.28, vary: 0.12, gap: 0.09 }); },
+  hit() { audio.play('hit', { vol: 0.7, vary: 0.08, gap: 0.02 }); },
+  headshot() { audio.play('headshot', { vol: 1 }); },
+  /** 击杀：连杀越多音调越高。 */
+  kill(combo = 1) {
+    audio.play('kill', { vol: 0.9, rate: 1 + Math.min(4, combo - 1) * 0.07, gap: 0 });
+    audio.play('thud', { vol: 0.35, delay: 0.45, gap: 0.2 });
   },
-  headshot() {   // 清脆的“叮”
-    this.tone('sine', 2400, 2380, 0.3, 0.45);
-    this.tone('sine', 3620, 3600, 0.13, 0.32, 0.003, 0.008);
-    this.tone('triangle', 1250, 1200, 0.12, 0.12);
-    this.noise('highpass', 7000, 5000, 0.8, 0.15, 0.04);
-  },
-  kill() {
-    this.tone('sine', 120, 42, 0.75, 0.35);
-    this.tone('sine', 880, 880, 0.11, 0.2, 0.004, 0.07);
-    this.tone('sine', 1320, 1320, 0.1, 0.3, 0.004, 0.14);
-  },
-  empty() {      // 空仓
-    this.tone('square', 1700, 1500, 0.06, 0.025);
-    this.noise('bandpass', 3000, 2500, 3, 0.15, 0.03);
-  },
-  reload() {     // 退弹匣、插弹匣、拉枪栓
-    for (const delay of [0, 0.55, 1.15]) {
-      this.noise('bandpass', 1900, 900, 3, 0.35, 0.08, 0.002, delay);
-      this.tone('square', 420, 200, 0.06, 0.05, 0.001, delay);
-    }
-  },
-  pop() {
-    this.tone('sine', 600, 900, 0.15, 0.12);
-  },
+  block() { audio.play('hit', { vol: 0.5, rate: 0.6, gap: 0.04 }); },
+  empty() { audio.play('empty', { vol: 0.8 }); },
+  reload() { audio.play('reload', { vol: 0.8 }); },
+  spawn() { audio.play('pop', { vol: 0.18, rate: 0.8, vary: 0.1, gap: 0.08 }); },
+  escape() { audio.play('whiz', { vol: 0.45, rate: 1.1 }); },
+  penalty() { audio.play('buzzer', { vol: 0.6, rate: 1.25 }); },
+  banner() { audio.play('whiz', { vol: 0.5 }); },
+  tick() { audio.play('pop', { vol: 0.35, rate: 1.5, gap: 0.2 }); },
+  timeUp() { audio.play('buzzer', { vol: 0.8 }); audio.duck(0.3, 1.5); },
+  clear() { audio.play('slowmo', { vol: 0.8 }); audio.duck(0.3, 1.5); },
+  star(k) { audio.play('ding', { vol: 0.7, rate: 1 + k * 0.12, vary: 0 }); },
+  coin() { audio.play('ding', { vol: 0.45, rate: 1.5, vary: 0.02 }); },
+  money() { audio.play('ding', { vol: 0.7, rate: 1.25 }); audio.play('kill', { vol: 0.5, rate: 1.3 }); },
+  ui() { audio.play('pop', { vol: 0.4, rate: 1.2 }); },
+  fail() { audio.play('empty', { vol: 0.6, rate: 0.8 }); },
 };
+
+
 
 // ═════════════════════════ 4. 贴图和模型 ═════════════════════════
 
@@ -759,6 +714,80 @@ function prepSoldier(root, akSource) {
 }
 
 // 素材加载完才往下走（菜单在 HTML 里，已经先显示出来了）
+
+// ─── 枪皮肤 ───
+//
+// 只改第一人称 AK 的材质：tint 和原贴图相乘；camo 换一张迷彩贴图；nomap 去掉贴图（纯金属）。
+// tracer 是弹光颜色。
+
+const GUN_SKINS = [
+  { id: 'classic', name: '原厂木纹', price: 0 },
+  { id: 'black', name: '暗夜战术', price: 300, tint: 0x45484e, rough: 0.55, metal: 0.35 },
+  { id: 'desert', name: '沙漠迷彩', price: 400, camo: ['#c8b07e', '#a08454', '#e2d1a6', '#6e5a3a'] },
+  { id: 'jungle', name: '丛林迷彩', price: 500, camo: ['#5c7440', '#3a4a28', '#86985a', '#22301a'] },
+  { id: 'arctic', name: '极地白', price: 600, camo: ['#e6ebf0', '#bcc6d2', '#ffffff', '#8d9aaa'], tracer: 0xdff4ff },
+  { id: 'dragon', name: '赤龙', price: 800, tint: 0xc4281f, emissive: 0x5a0800, metal: 0.45, rough: 0.35, tracer: 0xff6a40 },
+  { id: 'neon', name: '霓虹', price: 1000, tint: 0x1c2036, emissive: 0x00c8ff, glow: 0.4, tracer: 0x6fe8ff },
+  { id: 'gold', name: '黄金', price: 1500, tint: 0xffc548, nomap: true, metal: 1, rough: 0.22, tracer: 0xffd76a },
+];
+const gunSkinById = id => GUN_SKINS.find(s => s.id === id) || GUN_SKINS[0];
+
+/** 四色迷彩贴图（固定种子，每次画出来都一样）。 */
+function camoSkinTexture(colors) {
+  const c = makeCanvas(256, 256), g = c.getContext('2d'), r = rng(7);
+  g.fillStyle = colors[0];
+  g.fillRect(0, 0, 256, 256);
+  for (const [k, count, size] of [[1, 40, 26], [2, 34, 20], [3, 26, 14]]) {
+    g.fillStyle = colors[k];
+    for (let i = 0; i < count; i++) {
+      const x = r() * 256, y = r() * 256;
+      g.beginPath();
+      for (let s = 0; s < 6; s++) {
+        const a = s / 6 * Math.PI * 2, rr = size * (0.5 + r());
+        g.lineTo(x + Math.cos(a) * rr * 1.5, y + Math.sin(a) * rr);
+      }
+      g.fill();
+    }
+  }
+  const t = toTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** 商店里的皮肤图：一把 AK 的剪影，用皮肤的颜色 / 迷彩填充。 */
+function gunSwatch(skin) {
+  const c = makeCanvas(400, 150), g = c.getContext('2d');
+  const hex = n => '#' + n.toString(16).padStart(6, '0');
+  // 剪影：枪托、机匣、弹匣、护木、枪管（逻辑坐标 400×150）
+  const body = new Path2D('M18 62 L110 52 L128 50 L262 50 L268 44 L292 44 L296 52 L372 54 L372 62 L300 64 L290 76 L268 78 L246 78 L240 70 L200 72 L196 80 L210 132 L186 136 L170 84 L156 80 L140 92 L122 96 L120 80 L96 84 L30 98 L14 94 Z');
+  if (skin.camo) {
+    const pat = camoSkinTexture(skin.camo).image;
+    g.fillStyle = g.createPattern(pat, 'repeat');
+  } else if (skin.id === 'classic') {
+    const grad = g.createLinearGradient(0, 0, 400, 0);
+    grad.addColorStop(0, '#7a4f2c'); grad.addColorStop(0.32, '#7a4f2c'); grad.addColorStop(0.33, '#2d2f33');
+    grad.addColorStop(0.58, '#2d2f33'); grad.addColorStop(0.59, '#7a4f2c'); grad.addColorStop(0.72, '#7a4f2c'); grad.addColorStop(0.73, '#2d2f33');
+    g.fillStyle = grad;
+  } else {
+    const base = hex(skin.tint);
+    const grad = g.createLinearGradient(0, 40, 0, 140);
+    grad.addColorStop(0, skin.metal > 0.8 ? '#fff3c0' : base);
+    grad.addColorStop(0.45, base);
+    grad.addColorStop(1, '#111');
+    g.fillStyle = grad;
+  }
+  if (skin.emissive) { g.shadowColor = hex(skin.emissive === 0x5a0800 ? 0xff4020 : skin.emissive); g.shadowBlur = 22; }
+  g.fill(body);
+  g.shadowBlur = 0;
+  g.lineWidth = 3;
+  g.strokeStyle = 'rgba(0,0,0,.55)';
+  g.stroke(body);
+  g.strokeStyle = 'rgba(255,255,255,.25)';
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(130, 54); g.lineTo(260, 54); g.stroke();
+  return c.toDataURL('image/png');
+}
+
 const ASSETS = await loadAssets();
 
 // ═════════════════════════ 5. 粒子 ═════════════════════════
@@ -858,6 +887,7 @@ class Particles {
 
 const HITBOX_MAT = new THREE.MeshBasicMaterial({ visible: false });
 const tmpQ = new THREE.Quaternion();
+const FRIEND_TINT = new THREE.Color(0.45, 0.75, 1.7);   // 人质的衣服颜色（乘在原色上）
 
 class Dummy {
   constructor() {
@@ -871,6 +901,7 @@ class Dummy {
       o.position.set(x, y, z);
       o.visible = false;
       o.userData.zone = zone;
+      o.userData.dummy = this;
       parent.add(o);
       this.hitboxes.push(o);
       return o;
@@ -891,6 +922,7 @@ class Dummy {
       o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
       this.mats.push(...[o.material].flat());
     });
+    this.baseColors = this.mats.map(m => m.color.clone());
     model.updateMatrixWorld(true);
     // 会动的关节：记下静止姿势，以及“世界坐标里的某根轴”换算到骨骼自己坐标系里是哪根轴
     const joint = (name, worldAxis) => {
@@ -958,6 +990,9 @@ class Dummy {
   reset() {
     this.hp = 100;
     this.alive = true;
+    this.active = true;                    // 正在用的槽位
+    this.hiding = false;                   // 正在缩回去（没打倒就跑了）
+    this.respawnAt = null;
     this.state = 'up';                     // up 站着 / fall 正在倒 / down 倒在地上
     // 受击弹簧：身体后仰、扭转、头部后甩、手臂甩动
     this.flinch = { p: 0, v: 0 };
@@ -979,6 +1014,15 @@ class Dummy {
       this.helmet.quaternion.copy(home.quaternion);
       this.helmetFly = null;
     }
+  }
+
+  /** 人质：整身染成蓝色，一眼就能和敌人区分开。 */
+  setFriendly(on) {
+    this.friendly = on;
+    this.mats.forEach((m, i) => {
+      m.color.copy(this.baseColors[i]);
+      if (on) m.color.multiply(FRIEND_TINT);
+    });
   }
 
   /** 受击：按部位给弹簧一个冲量。dir 是子弹方向，决定往哪边扭。 */
@@ -1077,8 +1121,15 @@ class Dummy {
       }
     }
 
-    // 出生：从地里“弹”出来
-    if (this.spawnT < 1) {
+    // 出生：从地里“弹”出来；缩回去就是反过来
+    if (this.hiding) {
+      this.spawnT = Math.max(0, this.spawnT - dt / 0.22);
+      this.root.scale.set(1, Math.max(0.01, easeOut(this.spawnT)), 1);
+      if (this.spawnT === 0) {
+        this.active = false;
+        this.root.visible = false;
+      }
+    } else if (this.spawnT < 1) {
       this.spawnT = Math.min(1, this.spawnT + dt / 0.28);
       this.root.scale.set(1, Math.max(0.01, easeBack(this.spawnT)), 1);
     } else {
@@ -1132,8 +1183,14 @@ class Range {
     this.buildLights();
     this.buildRoom();
 
-    this.dummy = new Dummy();
-    s.add(this.dummy.root);
+    // 最多同时 3 个靶人；没用到的藏起来
+    this.dummies = [0, 1, 2].map(() => {
+      const d = new Dummy();
+      d.active = false;
+      d.root.visible = false;
+      s.add(d.root);
+      return d;
+    });
 
     // 枪挂在 rig 上，rig 跟着视角转
     this.rig = new THREE.Object3D();
@@ -1176,8 +1233,9 @@ class Range {
   /** 灯光：斜射的太阳（投影）+ 天光。 */
   buildLights() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0xdce8ff, 0x9a8062, 0.45));
-    const sun = new THREE.DirectionalLight(0xffe4bc, 3.0);
+    const hemi = this.hemi = new THREE.HemisphereLight(0xdce8ff, 0x9a8062, 0.45);
+    s.add(hemi);
+    const sun = this.sun = new THREE.DirectionalLight(0xffe4bc, 3.0);
     sun.position.set(5, 9, 2.5);
     sun.target.position.set(0, 0, -6);
     sun.castShadow = true;
@@ -1288,10 +1346,13 @@ class Range {
   buildGun() {
     const g = new THREE.Group();
     const ak = ASSETS.models.ak.clone(true);
+    this.akMats = [];   // 换皮肤时要用到原来的材质参数
     ak.traverse(o => {
       if (!o.isMesh) return;
       o.material = o.material.clone();
       o.material.envMapIntensity = 1.0;
+      const m = o.material;
+      this.akMats.push({ m, orig: { map: m.map, color: m.color.clone(), metalness: m.metalness, roughness: m.roughness } });
     });
     g.add(ak);
 
@@ -1346,7 +1407,11 @@ class Range {
     raycaster.set(origin, dir);
     raycaster.far = far;
     const targets = [...this.solids];
-    if (this.dummy.alive) targets.push(...this.dummy.hitboxes);
+    for (const d of this.dummies) {
+      if (!d.active || !d.alive || d.hiding) continue;
+      d.root.updateMatrixWorld(true);   // 靶人这一帧可能刚移动过，先把碰撞盒的位置更新到最新
+      targets.push(...d.hitboxes);
+    }
     return raycaster.intersectObjects(targets, false)[0] ?? null;
   }
 
@@ -1362,12 +1427,13 @@ class Range {
     this.flashT = 0.045;
     this.flashSprite.material.rotation = Math.random() * Math.PI;
     this.ejectShell();
+    Sound.shell();
     this.tracers.push({ a: muzzle.clone(), b: end.clone(), head: 0, mesh: this.addTracerMesh() });
     Sound.shot(app.ammo <= 8);
 
     if (!hit) return;
     const zone = hit.object.userData.zone;
-    if (zone) this.hitDummy(zone, hit.point, dir);
+    if (zone) this.hitDummy(hit.object.userData.dummy, zone, hit.point, dir);
     else this.hitWall(hit, dir);
   }
 
@@ -1388,38 +1454,105 @@ class Range {
     this.sparks.emit(hit.point, 4, { color: [1, 0.7, 0.3], speed: 2.5, dir: normal, life: 0.2 });
   }
 
-  /** 打中靶人：扣血、命中提示、伤害数字、受击晃动；死了就击杀停顿 + 倒地。 */
-  hitDummy(zone, point, dir) {
-    const d = this.dummy;
-    const dmg = BASE_DMG * ZONES[zone].mult;
+  /**
+   * 打中靶人：扣血、命中提示、伤害数字、受击晃动；死了就击杀停顿 + 倒地。
+   * 重甲打身体只有一半伤害；“只算爆头”的关打身体没伤害。打中人质直接扣分。
+   */
+  hitDummy(d, zone, point, dir) {
+    const R = app.rules, head = zone === 'head';
+    const back = dir.clone().negate();
+    if (d.friendly) {
+      d.hp = 0;
+      d.impact(zone, dir);
+      d.tg.deadX = this.targetX(d);
+      d.die(zone, dir);
+      this.hitMarker = { t: 0, head: false, kill: true, bad: true };
+      this.killFeed = { t: 0, head: false, friendly: true };
+      this.sparks.emit(point, 18, { color: [0.4, 0.7, 1], speed: 2.4, dir: back, life: 0.35 });
+      Sound.penalty();
+      app.shake += 1.2;
+      app.onFriendly(d);
+      return;
+    }
+    let dmg = BASE_DMG * ZONES[zone].mult;
+    if (!head && R.headOnly) dmg = 0;
+    else if (!head && R.armor) dmg *= 0.5;
     d.hp -= dmg;
-    const kill = d.hp <= 0, head = zone === 'head';
+    const kill = d.hp <= 0;
 
-    this.hitMarker = { t: 0, head, kill };
-    this.damageNums.push({ p: point.clone(), dmg: Math.round(dmg), head, t: 0, dx: (Math.random() - 0.5) * 60 });
+    this.hitMarker = { t: 0, head, kill, blocked: dmg === 0 };
+    this.damageNums.push({ p: point.clone(), dmg: Math.round(dmg), head, t: 0, dx: (Math.random() - 0.5) * 60, armor: R.armor && !head });
     if (kill) this.killFeed = { t: 0, head };
     if (head) Sound.headshot();
+    else if (dmg === 0) Sound.block();
     else Sound.hit();
-    if (kill) Sound.kill();
 
     d.impact(zone, dir);
-    const back = dir.clone().negate();
     this.sparks.emit(point, head ? 34 : 18, {
-      color: head ? [1, 0.95, 0.85] : [1, 0.55, 0.15], speed: head ? 3.5 : 2.6, dir: back, life: 0.35,
+      color: dmg === 0 ? [0.8, 0.85, 0.9] : head ? [1, 0.95, 0.85] : [1, 0.55, 0.15], speed: head ? 3.5 : 2.6, dir: back, life: 0.35,
     });
     if (head) this.sparks.emit(point, 16, { color: [0.3, 0.8, 1], speed: 2.2, life: 0.5 });
 
     if (kill) {
-      this.freeze = 0.07;      // 整个世界停顿 70 毫秒，击杀才有“分量”
+      this.freeze = head ? 0.1 : 0.07;      // 整个世界停顿一下，击杀才有“分量”
       app.shake += 1.4;
+      d.tg.deadX = this.targetX(d);
       d.die(zone, dir);
     }
-    app.onHit(zone, kill);
+    app.onHit(d, zone, kill, dmg);
+  }
+
+  /** 靶人当前的 x：出生点 + 正弦横移；死了就停在倒下的地方。 */
+  targetX(d) {
+    const t = d.tg;
+    if (t.deadX != null) return t.deadX;
+    return t.x + t.amp * Math.sin(t.w * app.t + t.ph);
+  }
+
+  /** 章节灯光：白天 / 黄昏 / 傍晚。 */
+  setTheme(i) {
+    const T = [
+      { sun: 0xffe4bc, si: 3.0, pos: [5, 9, 2.5], hemi: 0xdce8ff, hi: 0.45, exp: 1.1, bg: 0.85, fog: 0xd6cdb9 },
+      { sun: 0xffa860, si: 2.5, pos: [7, 5, 1], hemi: 0xffcfa0, hi: 0.36, exp: 0.98, bg: 0.55, fog: 0xc9a47c },
+      { sun: 0xff7a48, si: 1.25, pos: [8, 3, 0], hemi: 0x7f8fff, hi: 0.3, exp: 0.84, bg: 0.22, fog: 0x4e4658 },
+    ][i];
+    this.sun.color.setHex(T.sun);
+    this.sun.intensity = T.si;
+    this.sun.position.set(...T.pos);
+    this.hemi.color.setHex(T.hemi);
+    this.hemi.intensity = T.hi;
+    renderer.toneMappingExposure = T.exp;
+    this.scene.backgroundIntensity = T.bg;
+    this.scene.fog.color.setHex(T.fog);
+  }
+
+  /** 换枪皮肤：每次先恢复 AK 原来的材质，再套上皮肤。 */
+  setSkin(skin) {
+    this.tracerColor = skin.tracer ?? 0xffe08a;
+    for (const { m, orig } of this.akMats) {
+      Object.assign(m, { map: orig.map, metalness: orig.metalness, roughness: orig.roughness, emissiveMap: null, emissiveIntensity: 1 });
+      m.color.copy(orig.color);
+      m.emissive.setHex(0);
+      if (skin.camo) {
+        m.map = skin.camoTex ||= camoSkinTexture(skin.camo);
+        m.color.setHex(0xffffff);
+      }
+      if (skin.tint != null) m.color.setHex(skin.tint);
+      if (skin.nomap) m.map = null;
+      if (skin.metal != null) m.metalness = skin.metal;
+      if (skin.rough != null) m.roughness = skin.rough;
+      if (skin.emissive) {
+        m.emissive.setHex(skin.emissive);
+        m.emissiveMap = orig.map;
+        m.emissiveIntensity = skin.glow ?? 1;
+      }
+      m.needsUpdate = true;
+    }
   }
 
   addTracerMesh() {
     const m = new THREE.Mesh(UNIT_CYL, new THREE.MeshBasicMaterial({
-      color: 0xffe08a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+      color: this.tracerColor, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     m.visible = false;
     this.fx.add(m);
@@ -1452,6 +1585,12 @@ class Range {
     this.hitMarker = null;
     this.damageNums = [];
     this.killFeed = null;
+    for (const d of this.dummies) {
+      d.reset();
+      d.active = false;
+      d.root.visible = false;
+      d.respawnAt = null;
+    }
   }
 
   update(dt) {
@@ -1459,9 +1598,11 @@ class Range {
       this.freeze -= dt;
       dt = 0;
     }
-    const tg = app.target;     // 靶人位置：x 上做正弦横移
-    this.dummy.root.position.set(tg.x + tg.amp * Math.sin(tg.w * app.t + tg.ph), 0, tg.z);
-    this.dummy.update(dt);
+    for (const d of this.dummies) {   // 靶人位置：x 上做正弦横移
+      if (!d.active) continue;
+      d.root.position.set(this.targetX(d), 0, d.tg.z);
+      d.update(dt);
+    }
 
     // 枪口火光闪一帧，大小随机
     this.flashT -= dt;
@@ -1578,6 +1719,7 @@ class Range {
   drawHUD(g) {
     // 准星画在“真实瞄准点”上：镜头被 kick 顶起来时，准星不跟着跳
     const aim = this.project(EYE.clone().addScaledVector(app.aimDir(), 30));
+    this.drawTargetMarks(g);
     this.drawCrosshair(g, aim);
     if (this.hitMarker) this.drawHitMarker(g, aim);
 
@@ -1586,13 +1728,55 @@ class Range {
       if (p.behind) continue;
       const t = n.t, alpha = 1 - clamp01((t - 0.55) / 0.35), pop = 1 + 0.5 * (1 - easeOut(clamp01(t / 0.15)));
       const x = p.x + 50 + n.dx;
-      txt(g, String(n.dmg), x, p.y - 40 - t * 90,
-        { size: (n.head ? 64 : 46) * pop, color: n.head ? '#ff3b3b' : '#fff', w: 900, alpha, stroke: 8 });
+      const blocked = n.dmg === 0;
+      txt(g, blocked ? '无效' : String(n.dmg), x, p.y - 40 - t * 90,
+        { size: (n.head ? 64 : blocked ? 38 : 46) * pop, color: n.head ? '#ff3b3b' : blocked || n.armor ? '#9fb4c8' : '#fff', w: 900, alpha, stroke: 8 });
       if (n.head) txt(g, '爆头', x, p.y - 100 - t * 90, { size: 34, color: YEL, w: 900, alpha, stroke: 6 });
+      else if (n.armor && !blocked) txt(g, '🛡', x, p.y - 96 - t * 90, { size: 30, alpha });
     }
 
     if (this.killFeed) this.drawKillFeed(g);
     this.drawAmmo(g);
+  }
+
+  /**
+   * 靶人头上的标记：人质牌子、“还剩多久缩回去”的倒计时条；
+   * 跑到画面外的敌人在屏幕边上画一个箭头。
+   */
+  drawTargetMarks(g) {
+    for (const d of this.dummies) {
+      if (!d.active || !d.alive || d.hiding) continue;
+      const x = this.targetX(d);
+      const top = this.project(tmpV.set(x, HEAD_Y + 0.42, d.tg.z));
+      if (top.behind) continue;
+      const onScreen = top.x > 30 && top.x < W - 30;
+      if (onScreen && d.spawnT >= 1) {
+        if (d.friendly) {
+          box(g, top.x - 70, top.y - 30, 140, 50, 25, 'rgba(40,120,255,.88)', 'rgba(255,255,255,.7)');
+          txt(g, '人质', top.x, top.y - 4, { size: 30, color: '#fff', w: 900 });
+        } else if (d.tg.life) {
+          const left = 1 - clamp01(d.tg.age / d.tg.life), w = 150;
+          box(g, top.x - w / 2 - 3, top.y - 13, w + 6, 26, 13, 'rgba(0,0,0,.6)');
+          box(g, top.x - w / 2, top.y - 10, Math.max(20, w * left), 20, 10, left < 0.35 ? '#ff4d4d' : YEL);
+        }
+      }
+      if (!onScreen && !d.friendly) {
+        const chest = this.project(tmpV.set(x, CHEST_Y, d.tg.z));
+        const side = chest.x < W / 2 ? -1 : 1, ax = side < 0 ? 46 : W - 46;
+        const ay = Math.max(420, Math.min(H - 420, chest.y));
+        const pulse = 0.7 + 0.3 * Math.sin(app.clock * 10);
+        g.save();
+        g.translate(ax, ay);
+        g.scale(side, 1);
+        g.globalAlpha = pulse;
+        g.fillStyle = ACC;
+        g.strokeStyle = 'rgba(0,0,0,.5)';
+        g.lineWidth = 5;
+        g.beginPath(); g.moveTo(26, 0); g.lineTo(-14, -30); g.lineTo(-14, 30); g.closePath();
+        g.stroke(); g.fill();
+        g.restore();
+      }
+    }
   }
 
   /** 十字准星：四条线之间的空隙 = 当前散布。开镜时淡出，换成红点。 */
@@ -1601,7 +1785,8 @@ class Range {
     g.save();
     g.globalAlpha = 1 - easeIO(app.ads);
     g.lineCap = 'round';
-    for (const [width, color] of [[9, 'rgba(0,0,0,.55)'], [5, '#fff']]) {   // 先画黑边再画白线
+    const lineColor = app.onTarget ? '#ff5a5a' : '#fff';   // 准星压着敌人时变红
+    for (const [width, color] of [[9, 'rgba(0,0,0,.55)'], [5, lineColor]]) {   // 先画黑边再画白线
       g.lineWidth = width;
       g.strokeStyle = color;
       g.beginPath();
@@ -1633,7 +1818,8 @@ class Range {
     g.save();
     g.globalAlpha = 1 - clamp01((h.t - 0.25) / 0.2);
     g.lineCap = 'round';
-    const layers = [[h.kill ? 12 : 9, 'rgba(0,0,0,.5)'], [h.kill ? 7 : 5, h.head ? '#ff3030' : '#fff']];
+    const color = h.bad ? '#4f9dff' : h.blocked ? '#9fb4c8' : h.head ? '#ff3030' : '#fff';
+    const layers = [[h.kill ? 12 : 9, 'rgba(0,0,0,.5)'], [h.kill ? 7 : 5, color]];
     for (const [width, color] of layers) {
       g.lineWidth = width;
       g.strokeStyle = color;
@@ -1649,14 +1835,14 @@ class Range {
 
   /** 右上角的击杀播报：“你 [枪] 训练靶 [爆头]”。 */
   drawKillFeed(g) {
-    const t = this.killFeed.t, head = this.killFeed.head;
+    const t = this.killFeed.t, head = this.killFeed.head, friendly = this.killFeed.friendly;
     const x = W - 40, y = 200, w = head ? 470 : 380;
     g.save();
     g.globalAlpha = clamp01(t / 0.12) * (1 - clamp01((t - 2.2) / 0.4));
-    box(g, x - w, y - 36, w, 72, 14, 'rgba(10,12,18,.78)', head ? 'rgba(255,77,77,.8)' : 'rgba(255,255,255,.25)');
+    box(g, x - w, y - 36, w, 72, 14, 'rgba(10,12,18,.78)', friendly ? 'rgba(79,157,255,.9)' : head ? 'rgba(255,77,77,.8)' : 'rgba(255,255,255,.25)');
     txt(g, '你', x - w + 30, y + 2, { size: 34, color: CYAN, w: 800, align: 'left' });
     gunIcon(g, x - w + 90, y);
-    txt(g, '训练靶', x - w + 230, y + 2, { size: 34, color: '#fff', w: 800, align: 'left' });
+    txt(g, friendly ? '人质 ✕' : '训练靶', x - w + 230, y + 2, { size: 34, color: friendly ? '#7fb6ff' : '#fff', w: 800, align: 'left' });
     if (head) headIcon(g, x - 60, y);
     g.restore();
   }
@@ -1664,14 +1850,14 @@ class Range {
   /** 右下角弹药：数字 + 30 个小格。剩 8 发以内变红闪烁。 */
   drawAmmo(g) {
     const low = app.ammo <= 8;
-    const x = W - 50, y = H * 0.785;
+    const x = W - 50, y = MOBILE ? H * 0.785 : H * 0.9;
     const pulse = low ? 0.5 + 0.5 * Math.sin(app.clock * 14) : 0;
     const reloading = app.reloading > 0;
     txt(g, reloading ? '换弹中' : String(app.ammo), x - 120, y, {
       size: reloading ? 50 : 88, w: 900, align: 'right', stroke: 6, strokeColor: 'rgba(0,0,0,.45)',
       color: low ? `rgb(255,${90 - pulse * 40},${90 - pulse * 40})` : '#fff',
     });
-    txt(g, '/ ∞', x, y + 10, { size: 40, color: 'rgba(255,255,255,.7)', w: 700, align: 'right', stroke: 5, strokeColor: 'rgba(0,0,0,.4)' });
+    txt(g, '/ ' + (app.reserve === Infinity ? '∞' : Math.max(0, app.reserve)), x, y + 10, { size: 40, color: 'rgba(255,255,255,.7)', w: 700, align: 'right', stroke: 5, strokeColor: 'rgba(0,0,0,.4)' });
     const cellW = 7, gap = 4, total = MAG * (cellW + gap);
     for (let i = 0; i < MAG; i++) {
       g.fillStyle = i < app.ammo ? (low ? '#ff5a5a' : 'rgba(255,255,255,.85)') : 'rgba(255,255,255,.15)';
@@ -1738,27 +1924,152 @@ function headIcon(g, x, y) {
   g.restore();
 }
 
-// ═════════════════════════ 8. 游戏规则 ═════════════════════════
 
-const ROUND = 60;          // 一局 60 秒
+// ═════════════════════════ 8. 关卡和规则 ═════════════════════════
+
 const RELOAD_T = 1.4;      // 换弹时间
 const RESPAWN_T = 0.7;     // 击杀后多久出新靶
+const PTS = { head: 30, body: 10, arm: 10, leg: 5 };   // 每枪按部位给分
+const KILL_PTS = { head: 100, body: 50 };              // 击杀奖励（乘以连杀倍数，最多 ×4）
+const FRIEND_PENALTY = 150;                            // 误伤人质扣分
+const TIME_CAP = 90;                                   // 弹药关 / 清场关的时间上限
 
-// 难度表：到了 at 秒切到这一级。
-//   z      靶人距离范围（米，负数 = 前方）
-//   x      靶人出生的左右范围
-//   amp/w  左右横移的幅度 / 角速度
-//   bloom  连射散布：开了以后一直按着打会越来越散
-const LEVELS = [
+const CHAPTERS = [
+  { name: '训练场', en: 'TRAINING' },
+  { name: '移动靶', en: 'MOVING TARGETS' },
+  { name: '精英考核', en: 'ELITE' },
+];
+
+/**
+ * 30 关。每关一行：
+ *   mode   time = 限时得分 / ammo = 子弹有限 / kills = 清场（打够数量，越快奖励越多）
+ *   time / ammo / kills  对应模式的数值
+ *   n      同时最多几个靶人（1~3）
+ *   z / x  靶人距离范围（米，负数 = 前方）/ 左右散开的范围
+ *   amp/w  左右横移的幅度 / 角速度
+ *   life   靶人站多久就缩回去（秒，0 = 不缩）。没打倒就跑掉了，连杀中断
+ *   hostage  出人质的概率。人质穿蓝衣服，打中扣分
+ *   armor  重甲：打身体只有一半伤害，爆头还是一枪
+ *   headOnly  只有爆头才算伤害
+ *   bloom  连射散布：一直按着打会越来越散
+ * 星级门槛见 STAR_TABLE。
+ */
+const STAGE_DEFAULTS = {
+  mode: 'time', time: 30, ammo: 0, kills: 0, n: 1, z: [-6, -7.5], x: 1.2, amp: 0, w: 0,
+  life: 0, hostage: 0, armor: false, headOnly: false, bloom: false, boss: false, tip: '',
+};
+const STAGE_ROWS = [
+  // 第 1 章 训练场
+  { name: '新兵报到', time: 30, z: [-6, -7], x: 1.0, tip: '拖动瞄准，开火打倒靶人。打头一枪倒，打身体要 4 枪。' },
+  { name: '双靶', time: 30, n: 2, z: [-6, -7.5], x: 1.4, tip: '同时出两个靶，打完一个马上转向下一个。' },
+  { name: '弹药有限', mode: 'ammo', ammo: 60, z: [-6, -8], tip: '只有两个弹匣，子弹打完就结束。点射比扫射省子弹。' },
+  { name: '拉远一点', time: 35, z: [-8, -10], x: 1.4, tip: '远处的靶小一些，可以开镜（右键 / 开镜按钮）再打。' },
+  { name: '爆头练习', time: 30, z: [-6, -7], headOnly: true, tip: '这关只有爆头算数，打身体没有伤害。' },
+  { name: '限时清场', mode: 'kills', kills: 8, n: 2, z: [-6, -8], x: 1.6, tip: '打倒 8 个靶人就过关，用时越短奖励越多。' },
+  { name: '会躲的靶', time: 35, n: 2, z: [-6, -8], life: 3, tip: '靶人头上有倒计时条，条走完就缩回去了。' },
+  { name: '压枪', time: 35, z: [-9, -11], bloom: true, tip: '连射时准星会往上跳，边打边往下拉；或者两三发一停。' },
+  { name: '三靶齐射', time: 40, n: 3, z: [-6, -9], x: 1.8, tip: '屏幕边上的箭头指着画面外的靶人。' },
+  { name: '新兵结业', time: 45, n: 2, z: [-6, -10], x: 1.8, life: 3.2, amp: 0.4, w: 1, bloom: true, boss: true, tip: '第一章的考核：远近都有，还会躲。' },
+  // 第 2 章 移动靶
+  { name: '开始横移', time: 35, z: [-6.5, -9], amp: 0.8, w: 1.3, tip: '靶人会左右走，准星稍微提前一点。' },
+  { name: '人质', time: 35, n: 2, z: [-6, -8], x: 1.6, hostage: 0.3, tip: '穿蓝衣服、头上有“人质”标记的不要打，打中扣 150 分。' },
+  { name: '移动又会躲', time: 40, n: 2, amp: 0.7, w: 1.4, life: 3.2, z: [-6, -8.5] },
+  { name: '移动弹药关', mode: 'ammo', ammo: 60, n: 2, amp: 0.8, w: 1.5, bloom: true, z: [-6, -8.5], tip: '子弹有限，打移动靶更要点射。' },
+  { name: '移动爆头', time: 35, amp: 0.7, w: 1.2, headOnly: true, z: [-6, -7.5] },
+  { name: '快速横移', time: 40, amp: 1.2, w: 2.0, z: [-7, -10] },
+  { name: '清场救人质', mode: 'kills', kills: 10, n: 3, amp: 0.5, w: 1.2, hostage: 0.3, z: [-6, -9], x: 1.8 },
+  { name: '远距移动', time: 40, n: 2, z: [-9, -11.5], amp: 0.9, w: 1.6, bloom: true },
+  { name: '闪现靶', time: 40, n: 3, life: 2.1, amp: 0.4, w: 1, z: [-6, -9], x: 1.8, tip: '靶人只站两秒，看到就打。' },
+  { name: '移动靶考核', time: 50, n: 3, amp: 1.1, w: 1.9, life: 3.2, hostage: 0.2, bloom: true, z: [-6.5, -10], x: 1.8, boss: true },
+  // 第 3 章 精英考核
+  { name: '重甲', time: 40, z: [-6, -8], armor: true, tip: '重甲靶身体很硬，瞄头打。' },
+  { name: '重甲移动', time: 40, n: 2, armor: true, amp: 0.9, w: 1.6, z: [-6.5, -9] },
+  { name: '一枪一个', mode: 'ammo', ammo: 45, n: 2, headOnly: true, z: [-6, -8], x: 1.5, tip: '只有爆头算数，子弹也不多。' },
+  { name: '人质密集', time: 40, n: 3, hostage: 0.45, amp: 0.6, w: 1.4, life: 2.8, z: [-6, -9], x: 1.8 },
+  { name: '极限距离', time: 45, n: 2, z: [-10, -11.5], amp: 0.8, w: 1.4, bloom: true },
+  { name: '闪电清场', mode: 'kills', kills: 12, n: 3, amp: 1, w: 2, bloom: true, z: [-6.5, -10], x: 1.8 },
+  { name: '重甲闪现', time: 40, n: 3, armor: true, life: 2.4, z: [-6, -9], x: 1.8 },
+  { name: '最后一梭', mode: 'ammo', ammo: 60, n: 3, amp: 1.2, w: 2.2, bloom: true, hostage: 0.2, z: [-6.5, -10], x: 1.8 },
+  { name: '精英考核', time: 50, n: 3, armor: true, amp: 1.2, w: 2.4, life: 2.8, hostage: 0.25, bloom: true, z: [-6.5, -10.5], x: 1.8 },
+  { name: '王牌射手', time: 60, n: 3, armor: true, amp: 1.5, w: 2.6, life: 2.6, hostage: 0.25, bloom: true, z: [-7, -11.5], x: 1.8, boss: true, tip: '最后一关：重甲、人质、会躲、快速横移，全都有。' },
+];
+
+/**
+ * 按难度估算一个“打得好”的分数（用自动瞄准的机器人在每关跑出来校准过），
+ * 三颗星分别是它的 30% / 55% / 85%。
+ *   secsPerKill  平均几秒打倒一个：越远、横移越快、越硬越慢；同时出的靶越多越快
+ *   perKill      平均每个击杀多少分：连杀倍数会把它推得很高，爆头关更高
+ */
+function autoStars(S) {
+  const dist = -(S.z[0] + S.z[1]) / 2;
+  const hard = 1 + (dist - 7) * 0.09 + S.amp * 0.3 + S.amp * S.w * 0.06 + (S.armor ? 0.35 : 0) + (S.headOnly ? 0.55 : 0)
+    + (S.bloom ? 0.05 : 0) + (S.life ? 0.3 / S.life : 0) + S.hostage * 0.5;
+  const secsPerKill = 1.75 * hard / (1 + (S.n - 1) * 0.45);
+  const perKill = (S.headOnly ? 380 : S.armor ? 300 : 230) * (S.n > 1 ? 1.15 : 1);
+  let kills;
+  if (S.mode === 'time') kills = S.time / secsPerKill;
+  else if (S.mode === 'ammo') kills = Math.min(TIME_CAP / secsPerKill, S.ammo / (4.5 * hard));
+  else kills = S.kills;
+  let full = kills * perKill;
+  if (S.mode === 'kills') full += Math.max(0, S.par - S.kills * secsPerKill) * 20;
+  const round = v => Math.max(10, Math.round(v / 10) * 10);
+  return [0.3, 0.55, 0.85].map(k => round(full * k));
+}
+
+/**
+ * 三颗星的分数线。用一个“中等水平”的自动瞄准机器人（反应 0.4 秒、有抖动、只压一半枪）
+ * 每关跑 5 次取平均，三颗星 = 平均分的 28% / 50% / 80%。真人用手指瞄比机器人慢，
+ * 所以一般能拿 1~2 星，3 星要练。新加的关不在表里时由 autoStars() 估算。
+ */
+const STAR_TABLE = [
+  [950, 1750, 2800],   // 1
+  [2000, 3550, 5650],   // 2
+  [650, 1150, 1800],   // 3
+  [950, 1650, 2650],   // 4
+  [1650, 2950, 4750],   // 5
+  [650, 1150, 1800],   // 6
+  [2250, 4050, 6450],   // 7
+  [1000, 1750, 2800],   // 8
+  [3600, 6450, 10300],   // 9
+  [2800, 5000, 8000],   // 10
+  [1100, 1950, 3100],   // 11
+  [1700, 3000, 4800],   // 12
+  [2650, 4750, 7650],   // 13
+  [700, 1250, 2000],   // 14
+  [1850, 3250, 5250],   // 15
+  [1150, 2050, 3250],   // 16
+  [800, 1400, 2250],   // 17
+  [2450, 4350, 6950],   // 18
+  [2100, 3750, 6000],   // 19
+  [2400, 4300, 6850],   // 20
+  [1050, 1900, 3050],   // 21
+  [2150, 3800, 6100],   // 22
+  [1050, 1850, 2950],   // 23
+  [1700, 3050, 4900],   // 24
+  [2500, 4500, 7150],   // 25
+  [1050, 1850, 2950],   // 26
+  [1550, 2750, 4450],   // 27
+  [850, 1500, 2400],   // 28
+  [1050, 1850, 3000],   // 29
+  [1250, 2250, 3600],   // 30
+];
+
+const STAGES = STAGE_ROWS.map((row, index) => {
+  const S = { ...STAGE_DEFAULTS, ...row, index, chapter: Math.floor(index / 10) };
+  if (S.mode === 'kills') S.par = Math.round(S.kills * 2.6 + (S.n < 2 ? 4 : 0));   // 清场关：比 par 快多少秒，每秒奖励 20 分
+  S.stars = row.stars || STAR_TABLE[index] || autoStars(S);
+  return S;
+});
+
+// 60 秒挑战：到了 at 秒切到下一级（最早的玩法）
+const CHALLENGE = [
   { at: 0,  name: '固定靶',   en: 'STATIC',     z: [-6, -7.5],  x: 1.0, amp: 0,   w: 0,   bloom: false },
   { at: 12, name: '拉远一点', en: 'FARTHER',    z: [-7, -10],   x: 1.6, amp: 0,   w: 0,   bloom: false },
   { at: 24, name: '开始横移', en: 'STRAFING',   z: [-6.5, -9],  x: 1.2, amp: 0.8, w: 1.3, bloom: true },
   { at: 36, name: '更快更远', en: 'FASTER',     z: [-7.5, -11], x: 1.0, amp: 1.3, w: 1.9, bloom: true },
   { at: 48, name: '最后冲刺', en: 'FINAL PUSH', z: [-7, -11],   x: 0.8, amp: 1.6, w: 2.6, bloom: true },
 ];
-
-// 得分：每枪按部位给分；击杀再加奖励（爆头击杀 100，普通 50），乘以连杀倍数（最多 ×4）
-const PTS = { head: 30, body: 10, arm: 10, leg: 5 };
+const ROUND = 60;
 
 const Q = quality();
 renderer.setPixelRatio(Q);
@@ -1767,18 +2078,20 @@ out.width = Math.round(W * Q);
 out.height = Math.round(H * Q);
 if (MOBILE) document.body.classList.add('touch');
 
-// 状态机：menu → play → ending → over；play 可以进出 paused
+// 状态机：idle → play → ending → over；play 可以进出 paused
 const game = {
-  state: 'menu', time: ROUND, elapsed: 0, level: 0, banner: null, score: 0,
-  shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0,
-  combo: 0, lastKill: -9, bestCombo: 0, endT: 0, respawnAt: null, pops: [],
+  state: 'idle', kind: 'stage', stage: null,
+  time: 0, elapsed: 0, level: 0, banner: null, score: 0, bonus: 0,
+  shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0, escaped: 0, friendlyHits: 0,
+  combo: 0, lastKill: -9, bestCombo: 0, endT: 0, endReason: '', pops: [], lastTick: 0,
 };
 
 const app = {
   range: null,
   clock: 0,          // 真实时间
-  t: 0,              // 游戏时间（击杀停顿时不走）
+  t: 0,              // 游戏时间
   realDt: 0,
+  rules: { ...STAGE_DEFAULTS },   // 当前生效的规则（关卡行，或挑战模式的当前等级）
 
   // 视角
   yaw: 0, pitch: 0,
@@ -1786,21 +2099,20 @@ const app = {
   recoil: { x: 0, y: 0, tx: 0, ty: 0 },  // 真后坐：改变子弹方向（度）
   kick: { p: 0, v: 0 },                  // 视觉后坐：只顶镜头和枪身
   shake: 0, shakeNoise: { x: 0, y: 0, z: 0 },
+  onTarget: null,                        // 准星压着的敌人（辅助瞄准用）
 
   // 枪
-  ammo: MAG, reloading: 0, fireCd: 0,
+  ammo: MAG, reserve: Infinity, reloading: 0, fireCd: 0,
   held: false,       // 扳机按住 = 全自动
   burstLeft: 0,      // 轻点一下 = 打一发
   streak: 0,         // 这一梭子打了几发（决定弹道走到 PATTERN 第几格）
   lastShot: -9,
-  bloom: false,
   rand: rng(Date.now() & 0xffff),
   timers: [],
 
-  target: { x: 0, z: -7, amp: 0, w: 0, ph: 0 },   // 当前靶人的位置和横移参数
-
   init() {
     this.range = new Range();
+    this.range.setSkin(gunSkinById(save.get('skin')));
     this.aimAt(new THREE.Vector3(0, CHEST_Y, -7));
   },
 
@@ -1813,12 +2125,15 @@ const app = {
     return dirFrom(v.yaw, v.pitch);
   },
 
-  /** 子弹散布（度）。开了 bloom 后，连续开火越久越散，停手 0.3 秒后慢慢收回。 */
+  /** 子弹散布（度）。开了 bloom 后，连续开火越久越散，停手 0.3 秒后慢慢收回。开镜时散布减半。 */
   spreadDeg() {
-    if (!this.bloom) return 0.06;
-    const sinceShot = this.t - this.lastShot;
-    const n = sinceShot < 0.3 ? this.streak : Math.max(0, this.streak - (sinceShot - 0.3) * 30);
-    return 0.12 + Math.min(1.8, n * 0.13);
+    let s = 0.06;
+    if (this.rules.bloom) {
+      const sinceShot = this.t - this.lastShot;
+      const n = sinceShot < 0.3 ? this.streak : Math.max(0, this.streak - (sinceShot - 0.3) * 30);
+      s = 0.12 + Math.min(1.8, n * 0.13);
+    }
+    return s * (1 - 0.5 * this.ads);
   },
 
   aimAt(p) {
@@ -1827,11 +2142,16 @@ const app = {
     this.pitch = a.pitch;
   },
 
-  /** 转视角（dx / dy 是逻辑像素）。开镜时灵敏度降低。 */
+  /** 转视角（dx / dy 是逻辑像素）。开镜时灵敏度降低；辅助瞄准时准星压在敌人身上会变“粘”。 */
   look(dx, dy) {
-    const k = 0.0022 * (1 - 0.45 * easeIO(this.ads));
+    let k = 0.0022 * (1 - 0.45 * easeIO(this.ads)) * SENS[save.get('sens')];
+    if (this.onTarget && save.get('assist')) k *= 0.55;
     this.yaw -= dx * k;
     this.pitch = Math.max(-0.7, Math.min(0.8, this.pitch - dy * k));
+  },
+
+  canFire() {
+    return game.state === 'play';
   },
 
   fire() {
@@ -1869,6 +2189,7 @@ const app = {
 
   startReload() {
     if (this.reloading > 0 || this.ammo === MAG || game.state !== 'play') return;
+    if (this.reserve <= 0) return;                       // 弹药关：备弹打完了
     this.reloading = RELOAD_T;
     Sound.reload();
   },
@@ -1878,12 +2199,12 @@ const app = {
     this.timers.push({ at: this.clock + sec, fn });
   },
 
-  /** 命中靶人时由 Range.hitDummy 调用。 */
-  onHit(zone, kill) {
+  /** 命中敌人时由 Range.hitDummy 调用。dmg = 0 表示被重甲 / 爆头规则挡住了。 */
+  onHit(d, zone, kill, dmg) {
     if (game.state !== 'play') return;
     game.hits++;
     if (zone === 'head') game.heads++;
-    let pts = PTS[zone] || 10;
+    let pts = dmg > 0 ? PTS[zone] || 10 : 0;
     if (kill) {
       game.kills++;
       game.combo = this.t - game.lastKill < 3 ? game.combo + 1 : 1;   // 3 秒内连续击杀算连杀
@@ -1891,99 +2212,167 @@ const app = {
       game.bestCombo = Math.max(game.bestCombo, game.combo);
       if (zone === 'head') game.headKills++;
       const mult = Math.min(game.combo, 4);
-      pts += (zone === 'head' ? 100 : 50) * mult;
-      game.respawnAt = this.t + RESPAWN_T;
+      pts += (zone === 'head' ? KILL_PTS.head : KILL_PTS.body) * mult;
+      d.respawnAt = this.t + RESPAWN_T;
       const label = zone === 'head' ? '爆头击杀' : '击杀';
-      game.pops.push({ text: `+${pts}`, sub: game.combo > 1 ? `${label} ×${mult}` : label, t: 0, head: zone === 'head' });
+      const multi = ['', '', '双杀', '三杀', '四杀'][game.combo] || '暴走';
+      game.pops.push({ text: `+${pts}`, sub: game.combo > 1 ? `${multi}！ ×${mult}` : label, t: 0, head: zone === 'head', big: game.combo > 1 });
+      Sound.kill(game.combo);
+      Haptics.hit();
     }
     game.score += pts;
   },
 
-  /** 按当前等级随机摆一个新靶人；尽量别和上一个站在同一个地方。 */
-  spawnTarget(first = false) {
-    const L = LEVELS[game.level], r = Math.random;
-    const z = L.z[0] + (L.z[1] - L.z[0]) * r();
-    const amp = L.amp * (0.7 + 0.3 * r());
-    const maxX = Math.max(0, 2.2 - amp);          // 横移时不能走出靶道
-    let x = (r() * 2 - 1) * Math.min(L.x, maxX);
-    if (!first && Math.abs(x - this.target.x) < 0.5) x = -x * 0.8 || 0.6;
-    this.target = { x, z, amp, w: L.w * (0.85 + 0.3 * r()), ph: r() * 6.28 };
-    const d = this.range.dummy;
-    d.reset();
-    d.spawnT = first ? 1 : 0;
-    this.range.update(0);
+  /** 误伤人质：扣分，连杀中断。 */
+  onFriendly(d) {
+    if (game.state !== 'play') return;
+    game.friendlyHits++;
+    game.combo = 0;
+    game.score = Math.max(0, game.score - FRIEND_PENALTY);
+    game.pops.push({ text: `-${FRIEND_PENALTY}`, sub: '误伤人质！', t: 0, bad: true });
+    d.respawnAt = this.t + RESPAWN_T;
+    Haptics.heavy();
   },
 
+  /** 敌人站够时间缩回去了：算逃走，连杀中断。 */
+  onEscape(d) {
+    if (d.friendly) return;
+    game.escaped++;
+    game.combo = 0;
+    game.pops.push({ text: '跑了', t: 0, miss: true, at: new THREE.Vector3(this.range.targetX(d), HEAD_Y + 0.2, d.tg.z) });
+    Sound.escape();
+  },
+
+  /** 在 d 这个槽位出一个新靶人：尽量离其他靶人远一点；可能是人质。 */
+  spawnTarget(d) {
+    const R = this.rules, r = Math.random;
+    const others = this.range.dummies.filter(o => o !== d && o.active && o.alive);
+    let best = null;
+    for (let tries = 0; tries < 10; tries++) {
+      const z = R.z[0] + (R.z[1] - R.z[0]) * r();
+      const amp = R.amp * (0.7 + 0.3 * r());
+      const maxX = Math.max(0, 2.2 - amp);          // 横移时不能走出靶道
+      const x = (r() * 2 - 1) * Math.min(R.x, maxX);
+      const gap = others.length ? Math.min(...others.map(o => Math.abs(o.tg.x - x) + Math.abs(o.tg.z - z) * 0.25)) : 9;
+      if (!best || gap > best.gap) best = { x, z, amp, gap };
+      if (gap > 1.2) break;
+    }
+    // 至少要留一个敌人可打：其他都是人质时这个一定是敌人
+    const enemies = others.filter(o => !o.friendly).length;
+    const friendly = R.hostage > 0 && enemies > 0 && r() < R.hostage;
+    d.reset();
+    d.setFriendly(friendly);
+    d.tg = {
+      x: best.x, z: best.z, amp: best.amp, w: R.w * (0.85 + 0.3 * r()), ph: r() * 6.28,
+      age: 0, life: friendly ? (R.life || 3) : R.life, deadX: null,
+    };
+    d.spawnT = 0;
+    d.respawnAt = null;
+    this.range.update(0);
+    Sound.spawn();
+  },
+
+  /** 清场关：已经打倒的 + 场上活着的敌人够数了，就不再出新靶。 */
+  wantsSpawn() {
+    if (game.kind !== 'stage' || game.stage.mode !== 'kills') return true;
+    const alive = this.range.dummies.filter(d => d.active && d.alive && !d.friendly).length;
+    return game.kills + alive < game.stage.kills;
+  },
+
+  /** 挑战模式升级：换一套规则。 */
   setLevel(i) {
     game.level = i;
-    this.bloom = LEVELS[i].bloom;
+    Object.assign(this.rules, CHALLENGE[i]);
     if (i > 0) {
-      game.banner = { t: 0, i };
-      Sound.pop();
+      game.banner = { t: 0, title: CHALLENGE[i].name, sub: CHALLENGE[i].en, tag: `LEVEL ${i + 1}` };
+      Sound.banner();
     }
   },
 
-  start() {
+  /** 开一局：kind = 'stage'（闯关，带关卡行）或 'challenge'（60 秒挑战）。 */
+  start(kind, stage = null) {
     Sound.init();
+    audio.startMusic();
     Object.assign(game, {
-      state: 'play', time: ROUND, elapsed: 0, level: 0, banner: null, score: 0,
-      shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0,
-      combo: 0, lastKill: -9, bestCombo: 0, respawnAt: null, pops: [],
+      state: 'play', kind, stage, time: 0, elapsed: 0, level: 0, banner: null, score: 0, bonus: 0,
+      shots: 0, hits: 0, heads: 0, kills: 0, headKills: 0, escaped: 0, friendlyHits: 0,
+      combo: 0, lastKill: -9, bestCombo: 0, endT: 0, endReason: '', pops: [], lastTick: 0,
     });
+    if (kind === 'stage') {
+      this.rules = { ...stage };
+      game.time = stage.mode === 'time' ? stage.time : 0;
+      this.reserve = stage.mode === 'ammo' ? stage.ammo - MAG : Infinity;
+      game.banner = { t: 0, title: stage.name, sub: briefGoal(stage), tag: `第 ${stage.index + 1} 关` };
+      this.range.setTheme(stage.chapter);
+    } else {
+      this.rules = { ...STAGE_DEFAULTS };
+      this.setLevel(0);
+      game.time = ROUND;
+      this.reserve = Infinity;
+      game.banner = { t: 0, title: '60 秒挑战', sub: '越往后越难，能拿多少分？', tag: 'CHALLENGE' };
+      this.range.setTheme(0);
+    }
     Object.assign(this, {
       t: 0, held: false, ammo: MAG, reloading: 0, fireCd: 0, streak: 0, lastShot: -9, ads: 0, adsT: 0, timers: [],
-      recoil: { x: 0, y: 0, tx: 0, ty: 0 }, kick: { p: 0, v: 0 }, shake: 0,
+      recoil: { x: 0, y: 0, tx: 0, ty: 0 }, kick: { p: 0, v: 0 }, shake: 0, burstLeft: 0, onTarget: null,
     });
+    $('adsBtn').classList.remove('lit');
     this.range.clearFx();
     this.range.freeze = 0;
-    this.setLevel(0);
-    this.spawnTarget(true);
+    // 靶人一个接一个冒出来
+    this.range.dummies.forEach((d, i) => { d.respawnAt = i < this.rules.n ? i * 0.45 : null; });
     // 开局稍微偏开一点，让玩家自己瞄
     this.aimAt(new THREE.Vector3(0, CHEST_Y, -7));
     this.yaw += 0.12;
     this.pitch -= 0.06;
-    show(null);
+    showScreen(null);
     lockPointer();
+  },
+
+  /** 一局结束（进入 1.2 秒的结束动画）。 */
+  end(reason) {
+    if (game.state !== 'play') return;
+    game.state = 'ending';
+    game.endT = 0;
+    game.endReason = reason;
+    this.held = false;
+    this.adsT = 0;
+    if (reason === 'clear') {
+      game.bonus = Math.max(0, Math.round((game.stage.par - game.elapsed) * 20));
+      game.score += game.bonus;
+      Sound.clear();
+    } else Sound.timeUp();
   },
 
   finish() {
     game.state = 'over';
     this.held = false;
-    this.adsT = 0;
     unlockPointer();
-    const score = game.score, prev = best.get('shooter');
-    if (score > prev) best.set('shooter', score);
-    const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
-    const $ = id => document.getElementById(id);
-    $('finalScore').textContent = score;
-    $('newBest').classList.toggle('on', score > prev && score > 0);
-    $('bestOver').textContent = Math.max(score, prev);
-    $('bestMenu').textContent = Math.max(score, prev);
-    $('stKills').textContent = game.kills;
-    $('stAcc').textContent = pct(game.hits, game.shots);
-    $('stHead').textContent = pct(game.headKills, game.kills);
-    show('over');
+    showResult();
   },
 
   pause() {
     if (game.state !== 'play') return;
     game.state = 'paused';
     this.held = false;
-    show('paused');
+    showScreen('paused');
     unlockPointer();
   },
 
   resume() {
     if (game.state !== 'paused') return;
     game.state = 'play';
-    show(null);
+    showScreen(null);
     lockPointer();
   },
 
   update(realDt) {
     this.realDt = realDt;
     this.clock += realDt;
-    if (game.state === 'paused') return;
+    if (game.state === 'paused' || game.state === 'idle' || game.state === 'over') {
+      this.range.update(game.state === 'idle' ? realDt : 0);
+      return;
+    }
 
     const due = this.timers.filter(t => t.at <= this.clock);
     this.timers = this.timers.filter(t => t.at > this.clock);
@@ -1991,16 +2380,20 @@ const app = {
 
     const dt = realDt;
     this.t += dt;
-    this.updateClock(realDt);
+    this.updateClock(dt);
+    this.updateTargets(dt);
 
     this.ads += (this.adsT - this.ads) * (1 - Math.exp(-12 * realDt));
+    this.updateAssist(dt);
     this.updateTrigger(dt);
     this.updateRecoil(dt);
     if (this.reloading > 0) {
       this.reloading -= dt;
       if (this.reloading <= 0) {
         this.reloading = 0;
-        this.ammo = MAG;
+        const take = Math.min(MAG - this.ammo, this.reserve);
+        this.ammo += take;
+        this.reserve -= take;
       }
     }
 
@@ -2013,33 +2406,75 @@ const app = {
     this.range.update(dt);
   },
 
-  /** 倒计时、升级、出新靶、时间到。 */
-  updateClock(realDt) {
+  /** 倒计时 / 计时、挑战模式升级、各种结束条件。 */
+  updateClock(dt) {
     if (game.state === 'play') {
-      game.time = Math.max(0, game.time - realDt);
-      game.elapsed += realDt;
-      const next = LEVELS[game.level + 1];
-      if (next && game.elapsed >= next.at) this.setLevel(game.level + 1);
-      if (game.respawnAt != null && this.t >= game.respawnAt) {
-        game.respawnAt = null;
-        this.spawnTarget();
-      }
-      if (game.time === 0) {
-        game.state = 'ending';
-        game.endT = 0;
-        this.held = false;
-        Sound.kill();
-      }
+      game.elapsed += dt;
+      const S = game.stage;
+      if (game.kind === 'challenge' || S.mode === 'time') {
+        game.time = Math.max(0, game.time - dt);
+        const sec = Math.ceil(game.time);
+        if (sec <= 5 && sec > 0 && sec !== game.lastTick) { game.lastTick = sec; Sound.tick(); }
+        if (game.time === 0) this.end('time');
+      } else if (game.elapsed >= TIME_CAP) this.end('time');
+      if (game.kind === 'challenge') {
+        const next = CHALLENGE[game.level + 1];
+        if (next && game.elapsed >= next.at) this.setLevel(game.level + 1);
+      } else if (S.mode === 'ammo' && this.ammo === 0 && this.reserve === 0 && this.reloading === 0) {
+        this.after(0.5, () => this.end('ammo'));     // 留半秒让最后一个靶倒下
+        this.reserve = -1;
+      } else if (S.mode === 'kills' && game.kills >= S.kills) this.end('clear');
     } else if (game.state === 'ending') {
-      game.endT += realDt;
-      if (game.endT > 1.2) this.finish();
+      game.endT += dt;
+      if (game.endT > 1.4) this.finish();
+    }
+  },
+
+  /** 靶人：站够时间就缩回去；空出来的槽位过一会儿再出新靶。 */
+  updateTargets(dt) {
+    if (game.state !== 'play') return;
+    this.range.dummies.forEach((d, i) => {
+      if (i >= this.rules.n) return;
+      if (d.active && d.alive && !d.hiding) {
+        d.tg.age += dt;
+        if (d.tg.life && d.tg.age > d.tg.life) {
+          d.hiding = true;
+          this.onEscape(d);
+        }
+      }
+      if (!d.active && d.respawnAt == null) d.respawnAt = this.t + 0.35;
+      if (d.respawnAt != null && this.t >= d.respawnAt && this.wantsSpawn()) this.spawnTarget(d);
+    });
+  },
+
+  /**
+   * 辅助瞄准（设置里可关）：准星压在敌人身上时，look() 的灵敏度变低（“粘”），
+   * 视角还会跟着敌人横移的速度走一半，移动靶更容易跟住。
+   */
+  updateAssist(dt) {
+    this.onTarget = null;
+    if (game.state !== 'play') return;
+    const aim = this.aimDir();
+    for (const d of this.range.dummies) {
+      if (!d.active || !d.alive || d.hiding || d.friendly) continue;
+      const x = this.range.targetX(d), dist = Math.hypot(x, d.tg.z);
+      const radius = Math.atan(0.32 / dist);
+      for (const y of [CHEST_Y, HEAD_Y]) {
+        const to = tmpV.set(x, y, d.tg.z).sub(EYE).normalize();
+        if (aim.angleTo(to) < radius) this.onTarget = d;
+      }
+    }
+    const d = this.onTarget;
+    if (d && save.get('assist') && d.tg.amp) {
+      const vx = d.tg.amp * d.tg.w * Math.cos(d.tg.w * this.t + d.tg.ph);
+      this.yaw -= vx / Math.hypot(this.range.targetX(d), d.tg.z) * 0.5 * dt;
     }
   },
 
   /** 扳机：按住就按 FIRE_DT 的节奏一直打。fireCd 允许积到 -FIRE_DT，掉帧时也不会少打。 */
   updateTrigger(dt) {
     this.fireCd = Math.max(-FIRE_DT, this.fireCd - dt);
-    while (game.state === 'play' && (this.held || this.burstLeft > 0) && this.fireCd <= 0 && dt > 0) {
+    while (this.canFire() && (this.held || this.burstLeft > 0) && this.fireCd <= 0 && dt > 0) {
       this.fire();
       this.fireCd += FIRE_DT;
       if (this.burstLeft > 0) this.burstLeft--;
@@ -2075,81 +2510,134 @@ const app = {
     ctx.setTransform(Q, 0, 0, Q, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(glCanvas, 0, 0, W, H);
-    if (game.state === 'menu') return;
+    if (game.state === 'idle') return;
     this.range.drawHUD(ctx);
     drawOverlay(ctx);
   },
 };
 
+/** 关卡目标的一句话描述。 */
+function briefGoal(S) {
+  if (S.mode === 'ammo') return `${S.ammo} 发子弹，尽量多得分`;
+  if (S.mode === 'kills') return `打倒 ${S.kills} 个靶人，越快越好`;
+  return `${S.time} 秒内尽量多得分`;
+}
+
+
 // ═════════════════════════ 9. 画面叠加 ═════════════════════════
 
 function drawOverlay(g) {
   drawScore(g);
-  drawTimer(g);
+  drawClock(g);
   for (const p of game.pops) drawKillPop(g, p);
   if (game.banner) drawLevelBanner(g);
-  if (game.state === 'play' && game.shots === 0 && game.elapsed < 10) drawFirstHint(g);
+  if (game.state === 'play' && game.shots === 0 && game.elapsed > 1.6 && game.elapsed < 12 &&
+      (game.kind === 'challenge' || game.stage.index < 2)) drawFirstHint(g);
   if (app.reloading > 0) drawReloadRing(g);
-  if (game.state === 'ending') txt(g, '时间到！', W / 2, 560, { size: 120, color: '#fff', w: 900, stroke: 16 });
-}
-
-/** 左上角：分数、等级、连杀。 */
-function drawScore(g) {
-  txt(g, '得分', 54, 190, { size: 30, align: 'left', color: 'rgba(255,255,255,.7)', w: 600 });
-  txt(g, String(game.score), 54, 252, { size: 92, align: 'left', color: '#fff', w: 900, stroke: 6 });
-  txt(g, `Lv ${game.level + 1} · ${LEVELS[game.level].name}`, 54, 326,
-    { size: 32, align: 'left', color: 'rgba(255,255,255,.75)', w: 800, stroke: 5 });
-  const sinceKill = app.t - game.lastKill;
-  if (game.combo > 1 && sinceKill < 3) {
-    const alpha = 1 - clamp01((sinceKill - 2.4) / 0.6);
-    box(g, 48, 372, 230, 58, 29, `rgba(255,90,54,${0.9 * alpha})`);
-    txt(g, `连杀 ×${Math.min(game.combo, 4)}`, 163, 402, { size: 34, color: '#fff', w: 800, alpha });
+  if (game.state === 'ending') {
+    const text = { time: '时间到！', ammo: '弹药耗尽', clear: '清场！' }[game.endReason];
+    const k = easeBack(clamp01(game.endT / 0.3));
+    g.save();
+    g.translate(W / 2, 560);
+    g.scale(k, k);
+    txt(g, text, 0, 0, { size: 120, color: game.endReason === 'clear' ? YEL : '#fff', w: 900, stroke: 16 });
+    if (game.bonus) txt(g, `用时 ${game.elapsed.toFixed(1)} 秒 · 时间奖励 +${game.bonus}`, 0, 110, { size: 42, color: '#fff', w: 800, stroke: 8 });
+    g.restore();
   }
 }
 
-/** 顶部倒计时，最后 10 秒变红并跳动。 */
-function drawTimer(g) {
-  const t = game.time, warn = t < 10 && game.state === 'play';
+/** 左上角：分数、关卡名、星级进度条、连杀。 */
+function drawScore(g) {
+  const label = game.kind === 'stage' ? `第 ${game.stage.index + 1} 关 · ${game.stage.name}` : `60 秒挑战 · Lv ${game.level + 1}`;
+  txt(g, label, 54, 170, { size: 32, align: 'left', color: 'rgba(255,255,255,.8)', w: 800, stroke: 5 });
+  txt(g, String(game.score), 54, 240, { size: 92, align: 'left', color: '#fff', w: 900, stroke: 6 });
+
+  // 星级进度条：三个刻度是三颗星的门槛
+  if (game.kind === 'stage') {
+    const S = game.stage, max = S.stars[2] * 1.08, x = 56, y = 300, w = 380;
+    box(g, x, y, w, 16, 8, 'rgba(0,0,0,.45)');
+    const p = clamp01(game.score / max);
+    if (p > 0) box(g, x, y, Math.max(16, w * p), 16, 8, game.score >= S.stars[0] ? YEL : '#fff');
+    S.stars.forEach((s, k) => {
+      const sx = x + w * s / max, on = game.score >= s;
+      txt(g, '★', sx, y + 8, { size: 44, color: on ? YEL : 'rgba(255,255,255,.35)', w: 900, stroke: 5, glow: on ? YEL : null });
+    });
+  } else {
+    txt(g, `最高 ${save.get('challengeBest')}`, 56, 308, { size: 32, align: 'left', color: 'rgba(255,255,255,.7)', w: 700, stroke: 5 });
+  }
+
+  const sinceKill = app.t - game.lastKill;
+  if (game.combo > 1 && sinceKill < 3) {
+    const alpha = 1 - clamp01((sinceKill - 2.4) / 0.6);
+    box(g, 48, 352, 230, 58, 29, `rgba(255,90,54,${0.9 * alpha})`);
+    txt(g, `连杀 ×${Math.min(game.combo, 4)}`, 163, 382, { size: 34, color: '#fff', w: 800, alpha });
+  }
+}
+
+/** 顶部：倒计时（限时关）/ 剩余击杀（清场关）/ 剩余子弹（弹药关）。 */
+function drawClock(g) {
+  const S = game.stage, timed = game.kind === 'challenge' || S.mode === 'time';
+  let text, warn = false;
+  if (timed) {
+    warn = game.time < 10 && game.state === 'play';
+    text = `⏱ ${game.time.toFixed(1)}`;
+  } else if (S.mode === 'kills') {
+    text = `🎯 ${Math.max(0, S.kills - game.kills)}`;
+  } else {
+    const left = app.ammo + Math.max(0, app.reserve);
+    warn = left <= 10 && game.state === 'play';
+    text = `🔸 ${left}`;
+  }
   const pulse = warn ? 1 + 0.06 * Math.max(0, Math.sin(app.clock * 12)) : 1;
   g.save();
   g.translate(W / 2, 110);
   g.scale(pulse, pulse);
   box(g, -150, -50, 300, 100, 50, warn ? 'rgba(229,36,59,.92)' : 'rgba(10,16,30,.75)', 'rgba(255,255,255,.25)');
-  txt(g, `⏱ ${t.toFixed(1)}`, 0, 2, { size: 58, color: '#fff', w: 900 });
+  txt(g, text, 0, 2, { size: 58, color: '#fff', w: 900 });
   g.restore();
+  if (!timed) {
+    const sub = S.mode === 'kills' ? `还要打倒 · ${game.elapsed.toFixed(1)}s / 目标 ${S.par}s` : '剩余子弹';
+    txt(g, sub, W / 2, 190, { size: 30, color: 'rgba(255,255,255,.8)', w: 700, stroke: 5 });
+  }
 }
 
-/** 击杀得分飘字：在屏幕中间偏下，不挡准星。 */
+/** 击杀得分飘字：在屏幕中间偏下，不挡准星。“跑了”是小字，飘在靶人原来的位置。 */
 function drawKillPop(g, p) {
-  const scale = easeBack(clamp01(p.t / 0.18)), alpha = 1 - clamp01((p.t - 0.8) / 0.3);
+  if (p.at) {
+    const s = app.range.project(p.at);
+    if (!s.behind) txt(g, p.text, s.x, s.y - p.t * 80, { size: 40, color: 'rgba(255,255,255,.9)', w: 900, stroke: 7, alpha: 1 - clamp01((p.t - 0.6) / 0.4) });
+    return;
+  }
+  const scale = easeBack(clamp01(p.t / 0.18)) * (p.big ? 1.15 : 1), alpha = 1 - clamp01((p.t - 0.8) / 0.3);
+  const color = p.bad ? '#ff4d4d' : p.head ? '#ff4d4d' : YEL;
   g.save();
   g.globalAlpha = alpha;
   g.translate(W / 2, 1150 - p.t * 60);
   g.scale(scale, scale);
-  txt(g, p.text, 0, 0, { size: 96, color: p.head ? '#ff4d4d' : YEL, w: 900, stroke: 10, glow: p.head ? '#ff4d4d' : null });
-  txt(g, p.sub, 0, 76, { size: 40, color: '#fff', w: 800, stroke: 7 });
+  txt(g, p.text, 0, 0, { size: 96, color, w: 900, stroke: 10, glow: p.head || p.bad ? color : null });
+  txt(g, p.sub, 0, 76, { size: 40, color: p.bad ? '#ffb3b3' : '#fff', w: 800, stroke: 7 });
   g.restore();
 }
 
 function drawLevelBanner(g) {
-  const b = game.banner, L = LEVELS[b.i];
+  const b = game.banner;
   const scale = easeBack(clamp01(b.t / 0.35)), alpha = 1 - clamp01((b.t - 1.7) / 0.5);
   g.save();
   g.globalAlpha = alpha;
-  g.translate(W / 2, 560);
+  g.translate(W / 2, 600);
   g.scale(scale, scale);
-  box(g, -130, -125, 260, 64, 32, ACC);
-  txt(g, `LEVEL ${b.i + 1}`, 0, -92, { size: 36, color: '#160803', w: 900 });
-  txt(g, L.name, 0, 0, { size: 96, color: '#fff', w: 900, stroke: 14, strokeColor: 'rgba(0,0,0,.6)' });
-  txt(g, L.en, 0, 78, { size: 34, color: YEL, w: 800, stroke: 6 });
+  box(g, -160, -130, 320, 64, 32, ACC);
+  txt(g, b.tag, 0, -97, { size: 34, color: '#160803', w: 900 });
+  txt(g, b.title, 0, 0, { size: 96, color: '#fff', w: 900, stroke: 14, strokeColor: 'rgba(0,0,0,.6)' });
+  txt(g, b.sub, 0, 78, { size: 38, color: YEL, w: 800, stroke: 7 });
   g.restore();
 }
 
-/** 还没开过枪时的操作提示，按设备和是否锁定了鼠标显示不同文字。 */
+/** 前两关还没开过枪时的操作提示，按设备和是否锁定了鼠标显示不同文字。 */
 function drawFirstHint(g) {
   const alpha = 0.6 + 0.4 * Math.sin(app.clock * 4);
   let lines;
-  if (MOBILE) lines = ['拖动屏幕瞄准', '按住右下角按钮开火'];
+  if (MOBILE) lines = ['拖动屏幕瞄准', '点一下打一发 · 按住右下角连射'];
   else if (pointerLocked()) lines = ['移动鼠标瞄准 · 左键开火', '右键开镜 · R 换弹'];
   else lines = ['拖动画面瞄准 · 空格/F 开火', 'A 开镜 · R 换弹'];
   lines.forEach((line, i) => txt(g, line, W / 2, 1290 + i * 64, { size: 44, color: '#fff', w: 800, stroke: 9, alpha }));
@@ -2167,7 +2655,214 @@ function drawReloadRing(g) {
   g.restore();
 }
 
-// ═════════════════════════ 10. 输入和主循环 ═════════════════════════
+// ═════════════════════════ 10. 页面 ═════════════════════════
+
+const stageUnlocked = i => i === 0 || (save.get('stars')[i - 1] || 0) > 0;
+const totalStars = () => save.get('stars').reduce((a, b) => a + (b || 0), 0);
+/** 第一个还没过的关；全过了就是最后一关。 */
+const nextStage = () => { const i = STAGES.findIndex((_, k) => !(save.get('stars')[k] > 0)); return i < 0 ? STAGES.length - 1 : i; };
+
+function setCoins(n, bump = false) {
+  for (const el of document.querySelectorAll('.coins .n')) el.textContent = n;
+  if (bump) for (const el of document.querySelectorAll('.coins')) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+}
+
+function addCoins(n) {
+  save.set('coins', save.get('coins') + n);
+}
+
+function go(id) {
+  Sound.ui();
+  if (id === 'home') renderHome();
+  if (id === 'levels') renderLevels(app.chapter ?? STAGES[nextStage()].chapter);
+  if (id === 'shop') renderShop();
+  if (id === 'settings') renderSettings();
+  showScreen(id);
+}
+
+function renderHome() {
+  setCoins(save.get('coins'));
+  const n = nextStage();
+  $('playSub').textContent = `第 ${n + 1} 关 · ${STAGES[n].name} · ★ ${totalStars()}/${STAGES.length * 3}`;
+  $('challengeBest').textContent = `最高 ${save.get('challengeBest')}`;
+  $('shopSub').textContent = `${save.get('skins').length}/${GUN_SKINS.length} 款`;
+  const fresh = save.get('daily').last !== today();
+  $('dailyBtn').innerHTML = fresh ? '🎁<span class="badge" style="top:-1cqw;right:-1cqw">1</span>' : '🎁';
+  $('dailyBtn').style.position = 'relative';
+}
+
+function renderLevels(ch) {
+  app.chapter = ch;
+  setCoins(save.get('coins'));
+  $('chapterTabs').innerHTML = CHAPTERS.map((c, i) =>
+    `<button class="${i === ch ? 'on' : ''} ${stageUnlocked(i * 10) ? '' : 'locked'}" data-ch="${i}">${stageUnlocked(i * 10) ? '' : '🔒 '}${c.name}</button>`).join('');
+  const got = save.get('stars').slice(ch * 10, ch * 10 + 10).reduce((a, b) => a + (b || 0), 0);
+  $('chapterInfo').innerHTML = `${CHAPTERS[ch].en} · 本章 <b>★ ${got}/30</b>`;
+  const next = nextStage();
+  $('levelGrid').innerHTML = STAGES.slice(ch * 10, ch * 10 + 10).map(s => {
+    const open = stageUnlocked(s.index), st = save.get('stars')[s.index] || 0;
+    return `<button class="lvl ${open ? '' : 'locked'} ${s.index === next && open ? 'next' : ''} ${s.boss ? 'boss' : ''}" data-stage="${s.index}" aria-label="第 ${s.index + 1} 关 ${s.name}">
+      <b>${open ? s.index + 1 : '🔒'}</b><span class="stars">${open ? starsHTML(st) : ''}</span></button>`;
+  }).join('');
+}
+
+/** 关卡说明：目标、三档星级、特殊规则。 */
+function openBrief(i) {
+  const S = STAGES[i];
+  app.briefStage = S;
+  $('briefNum').textContent = `第 ${S.chapter + 1} 章 ${CHAPTERS[S.chapter].name} · 第 ${i + 1} 关`;
+  $('briefName').textContent = S.name + (S.boss ? ' 👑' : '');
+  $('briefGoal').textContent = briefGoal(S) + ` · 拿到 ${S.stars[0]} 分过关`;
+  const best = save.get('bestScore')[i] || 0;
+  $('briefStars').innerHTML = S.stars.map((s, k) =>
+    `<li><span class="stars">${starsHTML(k + 1)}</span>${s} 分</li>`).join('') +
+    (best ? `<li style="color:var(--dim);font-size:3.4cqw">最高 ${best} 分</li>` : '');
+  const mods = [];
+  if (S.n > 1) mods.push(`👥 同时 ${S.n} 个靶`);
+  if (S.amp) mods.push(S.w > 1.8 ? '↔️ 快速横移' : '↔️ 横移');
+  if (-S.z[1] >= 10) mods.push('🔭 远距离');
+  if (S.life) mods.push(S.life < 2.5 ? '⚡ 闪现' : '⏳ 会躲');
+  if (S.hostage) mods.push('🧑 人质');
+  if (S.armor) mods.push('🛡 重甲');
+  if (S.headOnly) mods.push('💀 只算爆头');
+  if (S.bloom) mods.push('〰️ 连射散布');
+  if (!mods.length) mods.push('🎯 基础练习');
+  $('briefMods').innerHTML = mods.map(m => `<span>${m}</span>`).join('');
+  $('briefTip').textContent = S.tip || '';
+  Sound.ui();
+  showScreen('brief');
+}
+
+/** 结算：星星逐个弹出、金币数字往上涨。 */
+async function showResult() {
+  const score = game.score;
+  const $t = $('resTitle'), starsEl = $('resStars').children;
+  let coins = 0, stars = 0, newBest = false;
+
+  if (game.kind === 'stage') {
+    const S = game.stage, i = S.index;
+    stars = S.stars.filter(s => score >= s).length;
+    const prevStars = save.get('stars')[i] || 0;
+    newBest = score > (save.get('bestScore')[i] || 0);
+    coins = Math.round(score / 20 * (prevStars ? 0.5 : 1)) + Math.max(0, stars - prevStars) * 30;
+    save.update(d => {
+      d.stars[i] = Math.max(prevStars, stars);
+      d.bestScore[i] = Math.max(d.bestScore[i] || 0, score);
+    });
+    $t.textContent = stars ? (stars === 3 ? '完美！' : '过关！') : '差一点！';
+    $t.className = 'result-title ' + (stars ? 'win' : 'lose');
+    $('resSub').textContent = stars ? `第 ${i + 1} 关 · ${S.name}` : `还差 ${S.stars[0] - score} 分过关`;
+    $('nextBtn').hidden = !stars || i >= STAGES.length - 1;
+    $('resStars').hidden = false;
+    $('menuBtn').textContent = '关卡';
+  } else {
+    const prev = save.get('challengeBest');
+    newBest = score > prev;
+    if (newBest) save.set('challengeBest', score);
+    coins = Math.round(score / 30);
+    $t.textContent = newBest && score ? '新纪录！' : '时间到';
+    $t.className = 'result-title ' + (newBest ? 'win' : 'lose');
+    $('resSub').textContent = `最高 ${Math.max(prev, score)} 分`;
+    $('nextBtn').hidden = true;
+    $('resStars').hidden = true;
+    $('menuBtn').textContent = '首页';
+  }
+  addCoins(coins);
+  app.lastCoins = coins;
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
+  $('resBest').classList.toggle('on', newBest && game.kind === 'stage' && score > 0);
+  $('stKills').textContent = game.kills;
+  $('stAcc').textContent = pct(game.hits, game.shots);
+  $('stHead').textContent = pct(game.headKills, game.kills);
+  $('resScore').textContent = '0';
+  $('resCoins').textContent = '0';
+  $('adBtn').hidden = !Ads.available || coins <= 0;
+  for (const s of starsEl) s.className = 'star' + (s.classList.contains('mid') ? ' mid' : '');
+  audio.duck(0.35, 2.5);
+  showScreen('result');
+
+  await sleep(350);
+  await countUp($('resScore'), 0, score, 600);
+  if (game.kind === 'stage') {
+    for (const k of [0, 1, 2]) {
+      await sleep(260);
+      const el = starsEl[k];
+      if (k < stars) { el.classList.add('pop'); Sound.star(k); Haptics.hit(); }
+      else el.classList.add('empty');
+    }
+    if (!stars) Sound.fail();
+  }
+  await sleep(200);
+  Sound.coin();
+  await countUp($('resCoins'), 0, coins, 500);
+  setCoins(save.get('coins'), true);
+}
+
+/** 商店：买、换枪皮肤。 */
+function renderShop() {
+  setCoins(save.get('coins'));
+  const owned = save.get('skins'), cur = save.get('skin');
+  $('shopGrid').innerHTML = GUN_SKINS.map(s => {
+    const have = owned.includes(s.id), on = s.id === cur;
+    return `<button class="item ${on ? 'equipped' : ''} ${have ? '' : 'locked'}" data-skin="${s.id}">
+      <span class="gun-swatch" style="background-image:url(${swatchURL(s)})"></span>
+      <span class="name">${s.name}</span>
+      ${on ? '<span class="state">使用中</span>' : have ? '<span class="state" style="color:var(--dim)">点击使用</span>'
+        : `<span class="price"><span class="coin">¥</span>${s.price}</span>`}
+    </button>`;
+  }).join('');
+}
+
+const swatchCache = {};
+const swatchURL = s => swatchCache[s.id] ||= gunSwatch(s);
+
+function buySkin(id) {
+  const s = gunSkinById(id), owned = save.get('skins');
+  if (owned.includes(id)) {
+    save.set('skin', id);
+    Sound.ui();
+  } else if (save.get('coins') >= s.price) {
+    save.update(d => { d.coins -= s.price; d.skins.push(id); d.skin = id; });
+    Sound.money();
+    Haptics.hit();
+    toast(`获得「${s.name}」皮肤！`);
+    setCoins(save.get('coins'), true);
+  } else {
+    Sound.fail();
+    toast(`金币不够，还差 ${s.price - save.get('coins')}`);
+    return;
+  }
+  app.range.setSkin(s);
+  renderShop();
+}
+
+function renderSettings() {
+  $('swMusic').classList.toggle('on', save.get('music'));
+  $('swSfx').classList.toggle('on', save.get('sfx'));
+  $('swHaptic').classList.toggle('on', save.get('haptics'));
+  $('swAssist').classList.toggle('on', save.get('assist'));
+  for (const b of $('sensSeg').children) b.classList.toggle('on', +b.dataset.sens === save.get('sens'));
+  $('resetBtn').textContent = '清除存档';
+  app.resetArm = false;
+}
+
+/** 每日奖励：连续登录天数越多奖励越多（最多 7 天封顶）。 */
+function claimDaily() {
+  const d = save.get('daily'), t = today();
+  if (d.last === t) { toast('今天的奖励已经领过了，明天再来'); return; }
+  const yesterday = new Date(Date.now() - 864e5);
+  const y = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+  const streak = d.last === y ? Math.min(7, d.streak + 1) : 1;
+  const amount = 40 + streak * 20;
+  save.update(s => { s.daily = { last: t, streak }; s.coins += amount; });
+  Sound.money();
+  Haptics.hit();
+  toast(`每日奖励 第 ${streak} 天：+${amount} 金币`);
+  setCoins(save.get('coins'), true);
+  renderHome();
+}
+
+// ═════════════════════════ 11. 输入和主循环 ═════════════════════════
 //
 // 触屏：任意位置拖动 = 转视角，轻点 = 单发；右下角按钮按住 = 连射。
 // 桌面：开始后锁定鼠标（FPS 操作）；锁不上时退回“拖动瞄准 + 键盘开火”。
@@ -2197,7 +2892,6 @@ let look = null;   // 正在拖动视角的那根手指 / 鼠标
 out.addEventListener('contextmenu', e => e.preventDefault());
 out.addEventListener('pointerdown', e => {
   if (game.state !== 'play') return;
-  Sound.init();
   if (pointerLocked()) {
     if (e.button === 0) app.held = true;
     else if (e.button === 2) app.adsT = 1;
@@ -2238,12 +2932,12 @@ out.addEventListener('pointercancel', e => {
 
 /** 触屏按钮：按下 down()，松开 up()。 */
 function holdButton(id, down, up) {
-  const el = document.getElementById(id);
+  const el = $(id);
   el.addEventListener('pointerdown', e => {
     e.preventDefault();
-    Sound.init();
     el.setPointerCapture(e.pointerId);
     el.classList.add('on');
+    Haptics.tap();
     down();
   });
   const end = () => {
@@ -2257,7 +2951,7 @@ function holdButton(id, down, up) {
 holdButton('fireBtn', () => { if (game.state === 'play') app.held = true; }, () => { app.held = false; });
 holdButton('adsBtn', () => {
   app.adsT = app.adsT ? 0 : 1;
-  document.getElementById('adsBtn').classList.toggle('lit', !!app.adsT);
+  $('adsBtn').classList.toggle('lit', !!app.adsT);
 });
 holdButton('reloadBtn', () => app.startReload());
 
@@ -2269,13 +2963,7 @@ document.addEventListener('keydown', e => {
     else app.pause();
     return;
   }
-  if ((e.code === 'Enter' || e.code === 'Space') && (game.state === 'menu' || game.state === 'over')) {
-    e.preventDefault();
-    app.start();
-    return;
-  }
   if (game.state !== 'play') return;
-  Sound.init();
   if (e.code === 'Space' || e.code === 'KeyF') {
     e.preventDefault();
     app.held = true;
@@ -2293,28 +2981,85 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keyup', e => {
   if (e.code === 'Space' || e.code === 'KeyF') app.held = false;
 });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { app.pause(); audio.suspend(); } else audio.resume();
+});
 
-chrome({
-  onMute: m => Sound.setMuted(m),
-  onPause: () => app.pause(),
-  canPause: () => game.state === 'play',
+// 第一次点页面任何地方就解锁音频、开背景音乐
+document.addEventListener('pointerdown', () => { Sound.init(); audio.startMusic(); }, { once: true });
+
+// ── 按钮 ──
+const on = (id, fn) => $(id).addEventListener('click', fn);
+for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => go(b.dataset.back));
+on('playBtn', () => go('levels'));
+on('challengeBtn', () => app.start('challenge'));
+on('shopBtn', () => go('shop'));
+on('settingsBtn', () => go('settings'));
+on('dailyBtn', claimDaily);
+on('pauseBtn', () => app.pause());
+on('resumeBtn', () => app.resume());
+on('restartBtn', () => app.start(game.kind, game.stage));
+on('quitBtn', () => { game.state = 'idle'; app.range.clearFx(); go(game.kind === 'stage' ? 'levels' : 'home'); });
+on('briefGo', () => app.start('stage', app.briefStage));
+on('retryBtn', () => (game.kind === 'stage' ? openBrief(game.stage.index) : app.start('challenge')));
+on('nextBtn', () => openBrief(game.stage.index + 1));
+on('menuBtn', () => { game.state = 'idle'; app.range.clearFx(); go(game.kind === 'stage' ? 'levels' : 'home'); });
+on('adBtn', async () => {
+  $('adBtn').disabled = true;
+  if (await Ads.rewarded()) {
+    addCoins(app.lastCoins);
+    $('resCoins').textContent = app.lastCoins * 2;
+    setCoins(save.get('coins'), true);
+    Sound.money();
+    $('adBtn').hidden = true;
+  }
+  $('adBtn').disabled = false;
 });
-const startBtn = document.getElementById('startBtn');
-startBtn.addEventListener('click', () => app.start());
-startBtn.textContent = '开始 START';   // 素材加载完了才能开始
-startBtn.disabled = false;
-document.getElementById('againBtn').addEventListener('click', () => app.start());
-document.getElementById('resumeBtn').addEventListener('click', () => app.resume());
-document.getElementById('quitBtn').addEventListener('click', () => {
-  game.state = 'menu';
-  show('menu');
+$('chapterTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-ch]');
+  if (!b) return;
+  if (!stageUnlocked(+b.dataset.ch * 10)) { toast('先通过上一章的最后一关'); return; }
+  Sound.ui();
+  renderLevels(+b.dataset.ch);
 });
-document.getElementById('bestMenu').textContent = best.get('shooter');
-show('menu');
+$('levelGrid').addEventListener('click', e => {
+  const b = e.target.closest('[data-stage]');
+  if (b) openBrief(+b.dataset.stage);
+});
+$('shopGrid').addEventListener('click', e => {
+  const b = e.target.closest('[data-skin]');
+  if (b) buySkin(b.dataset.skin);
+});
+const toggle = (id, key, apply) => on(id, () => {
+  save.set(key, !save.get(key));
+  apply?.(save.get(key));
+  renderSettings();
+  Sound.ui();
+});
+toggle('swMusic', 'music', v => { audio.setMusic(v); if (v) audio.startMusic(); });
+toggle('swSfx', 'sfx', v => audio.setSfx(v));
+toggle('swHaptic', 'haptics', v => { Haptics.on = v; Haptics.hit(); });
+toggle('swAssist', 'assist');
+$('sensSeg').addEventListener('click', e => {
+  const b = e.target.closest('[data-sens]');
+  if (!b) return;
+  save.set('sens', +b.dataset.sens);
+  renderSettings();
+  Sound.ui();
+});
+on('resetBtn', () => {
+  if (!app.resetArm) { app.resetArm = true; $('resetBtn').textContent = '再点一次确认清除'; return; }
+  try { localStorage.removeItem(save.key); } catch {}
+  location.reload();
+});
 
 app.init();
 window.app = app;   // 方便在控制台里调试、调参
 window.game = game;
+window.STAGES = STAGES;
+renderHome();
+showScreen('home');
+$('loading').classList.add('done');
 
 let last = performance.now();
 function frame(now) {
