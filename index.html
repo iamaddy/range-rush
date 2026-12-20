@@ -56,12 +56,12 @@ kbd { display: inline-block; min-width: 4.6cqw; padding: 0 1.2cqw; border: 1px s
 <div id="stage">
   <canvas id="out"></canvas>
   <div id="toasts"></div>
-  <div class="pad" id="reloadBtn">换弹<small>RELOAD</small></div>
-  <div class="pad" id="adsBtn">开镜<small>ADS</small></div>
-  <div class="pad" id="fireBtn">开火<small>FIRE</small></div>
+  <div class="pad" id="reloadBtn"><span data-t>换弹</span><small>RELOAD</small></div>
+  <div class="pad" id="adsBtn"><span data-t>开镜</span><small>ADS</small></div>
+  <div class="pad" id="fireBtn"><span data-t>开火</span><small>FIRE</small></div>
 
   <div id="hudBtns">
-    <button class="icon-btn" id="pauseBtn" aria-label="暂停 Pause">⏸</button>
+    <button class="icon-btn" id="pauseBtn" aria-label="Pause" data-t-aria="暂停">⏸</button>
   </div>
 
   <!-- 首页 -->
@@ -69,34 +69,34 @@ kbd { display: inline-block; min-width: 4.6cqw; padding: 0 1.2cqw; border: 1px s
     <div class="topbar">
       <span class="coins" id="homeCoins"><span class="coin">¥</span><span class="n">0</span></span>
       <span class="sp"></span>
-      <button class="icon-btn" id="dailyBtn" aria-label="每日奖励 Daily reward">🎁</button>
-      <button class="icon-btn" id="settingsBtn" aria-label="设置 Settings">⚙️</button>
+      <button class="icon-btn" id="dailyBtn" aria-label="Daily reward" data-t-aria="每日奖励">🎁</button>
+      <button class="icon-btn" id="settingsBtn" aria-label="Settings" data-t-aria="设置">⚙️</button>
     </div>
     <div class="logo">
       <div class="scope-hero" aria-hidden="true"><i></i></div>
-      <span class="kicker">30 关 · 人质救援 · 60 秒挑战</span>
-      <h1>王牌靶场</h1>
+      <span class="kicker" data-t>30 关 · 人质救援 · 60 秒挑战</span>
+      <h1 data-t>王牌靶场</h1>
       <p class="en">Range Rush</p>
     </div>
     <div class="menu">
-      <button class="btn primary big" id="playBtn"><span class="col">闯关<small id="playSub">第 1 关</small></span></button>
+      <button class="btn primary big" id="playBtn"><span class="col"><span data-t>闯关</span><small id="playSub" data-t>第 1 关</small></span></button>
       <div class="row">
-        <button class="btn second" id="challengeBtn"><span class="col">⏱ 60 秒挑战<small id="challengeBest">最高 0</small></span></button>
-        <button class="btn second" id="shopBtn"><span class="col">🎨 枪皮肤<small id="shopSub">8 款</small></span></button>
+        <button class="btn second" id="challengeBtn"><span class="col"><span>⏱ <span data-t>60 秒挑战</span></span><small id="challengeBest">0</small></span></button>
+        <button class="btn second" id="shopBtn"><span class="col"><span>🎨 <span data-t>枪皮肤</span></span><small id="shopSub">8</small></span></button>
       </div>
-      <p class="keys">桌面：鼠标瞄准 · 左键开火 · 右键开镜 · <kbd>R</kbd> 换弹 · <kbd>Esc</kbd> 暂停</p>
+      <p class="keys"><span data-t>桌面：鼠标瞄准 · 左键开火 · 右键开镜</span> · <kbd>R</kbd> <span data-t>换弹</span> · <kbd>Esc</kbd> <span data-t>暂停</span></p>
     </div>
   </section>
 
   <!-- 选关 -->
   <section id="levels" class="screen solid">
     <div class="topbar">
-      <button class="icon-btn" data-back="home" aria-label="返回 Back">←</button>
+      <button class="icon-btn" data-back="home" aria-label="Back" data-t-aria="返回">←</button>
       <span class="sp"></span>
       <span class="coins" id="levelCoins"><span class="coin">¥</span><span class="n">0</span></span>
     </div>
     <div style="width:100%">
-      <h2>选择关卡</h2>
+      <h2 data-t>选择关卡</h2>
       <div class="chapters" id="chapterTabs"></div>
       <p class="chapter-info" id="chapterInfo"></p>
       <div class="grid" id="levelGrid"></div>
@@ -105,26 +105,26 @@ kbd { display: inline-block; min-width: 4.6cqw; padding: 0 1.2cqw; border: 1px s
 
   <!-- 关卡说明 -->
   <section id="brief" class="screen dim">
-    <div class="topbar"><button class="icon-btn" data-back="levels" aria-label="返回 Back">←</button></div>
+    <div class="topbar"><button class="icon-btn" data-back="levels" aria-label="Back" data-t-aria="返回">←</button></div>
     <div class="panel brief">
       <div class="num" id="briefNum">LEVEL 1</div>
-      <h2 id="briefName">新兵报到</h2>
+      <h2 id="briefName" data-t>新兵报到</h2>
       <p class="sub" id="briefGoal"></p>
       <ul class="goal-list" id="briefStars"></ul>
       <div class="mods" id="briefMods"></div>
       <p class="tip" id="briefTip"></p>
-      <button class="btn primary big" id="briefGo" style="margin-top:3cqh">开始</button>
+      <button class="btn primary big" id="briefGo" style="margin-top:3cqh" data-t>开始</button>
     </div>
   </section>
 
   <!-- 暂停 -->
   <section id="paused" class="screen dim">
     <div class="panel" style="text-align:center">
-      <h2>暂停</h2>
+      <h2 data-t>暂停</h2>
       <div class="menu" style="margin-top:3cqh">
-        <button class="btn primary" id="resumeBtn">继续</button>
-        <button class="btn second" id="restartBtn">重新开始</button>
-        <button class="btn second" id="quitBtn">退出</button>
+        <button class="btn primary" id="resumeBtn" data-t>继续</button>
+        <button class="btn second" id="restartBtn" data-t>重新开始</button>
+        <button class="btn second" id="quitBtn" data-t>退出</button>
       </div>
     </div>
   </section>
@@ -132,23 +132,23 @@ kbd { display: inline-block; min-width: 4.6cqw; padding: 0 1.2cqw; border: 1px s
   <!-- 结算 -->
   <section id="result" class="screen dim">
     <div class="panel">
-      <div class="result-title" id="resTitle">过关！</div>
+      <div class="result-title" id="resTitle" data-t>过关！</div>
       <div class="big-stars" id="resStars"><i class="star">★</i><i class="star mid">★</i><i class="star">★</i></div>
       <div class="score-big" id="resScore">0</div>
-      <div class="score-sub" id="resSub">得分</div>
-      <div class="newbest" id="resBest">新纪录！</div>
+      <div class="score-sub" id="resSub"></div>
+      <div class="newbest" id="resBest" data-t>新纪录！</div>
       <div class="stats">
-        <div><b id="stKills">0</b><span>击杀</span></div>
-        <div><b id="stAcc">–</b><span>命中率</span></div>
-        <div><b id="stHead">–</b><span>爆头率</span></div>
+        <div><b id="stKills">0</b><span data-t>击杀</span></div>
+        <div><b id="stAcc">–</b><span data-t>命中率</span></div>
+        <div><b id="stHead">–</b><span data-t>爆头率</span></div>
       </div>
       <div class="reward"><span class="coin">¥</span>+<span id="resCoins">0</span></div>
       <div class="menu" style="margin-top:2.6cqh">
-        <button class="btn gold" id="adBtn" hidden>▶ 看广告 · 奖励翻倍</button>
-        <button class="btn primary" id="nextBtn">下一关</button>
+        <button class="btn gold" id="adBtn" hidden>▶ <span data-t>看广告 · 奖励翻倍</span></button>
+        <button class="btn primary" id="nextBtn" data-t>下一关</button>
         <div class="row">
-          <button class="btn second" id="retryBtn">再来一次</button>
-          <button class="btn second" id="menuBtn">关卡</button>
+          <button class="btn second" id="retryBtn" data-t>再来一次</button>
+          <button class="btn second" id="menuBtn" data-t>关卡</button>
         </div>
       </div>
     </div>
@@ -157,31 +157,31 @@ kbd { display: inline-block; min-width: 4.6cqw; padding: 0 1.2cqw; border: 1px s
   <!-- 商店 -->
   <section id="shop" class="screen solid">
     <div class="topbar">
-      <button class="icon-btn" data-back="home" aria-label="返回 Back">←</button>
+      <button class="icon-btn" data-back="home" aria-label="Back" data-t-aria="返回">←</button>
       <span class="sp"></span>
       <span class="coins" id="shopCoins"><span class="coin">¥</span><span class="n">0</span></span>
     </div>
     <div style="width:100%">
-      <h2>枪皮肤</h2>
-      <p class="sub">只改外观，不影响手感。闯关和挑战都能赚金币。</p>
+      <h2 data-t>枪皮肤</h2>
+      <p class="sub" data-t>只改外观，不影响手感。闯关和挑战都能赚金币。</p>
       <div class="shop-grid" id="shopGrid" style="grid-template-columns:repeat(2,1fr)"></div>
     </div>
   </section>
 
   <!-- 设置 -->
   <section id="settings" class="screen dim">
-    <div class="topbar"><button class="icon-btn" data-back="home" aria-label="返回 Back">←</button></div>
+    <div class="topbar"><button class="icon-btn" data-back="home" aria-label="Back" data-t-aria="返回">←</button></div>
     <div class="panel">
-      <h2>设置</h2>
+      <h2 data-t>设置</h2>
       <div style="margin-top:2cqh">
-        <div class="toggle">音乐<button class="switch" id="swMusic" aria-label="音乐"></button></div>
-        <div class="toggle">音效<button class="switch" id="swSfx" aria-label="音效"></button></div>
-        <div class="toggle">震动<button class="switch" id="swHaptic" aria-label="震动"></button></div>
-        <div class="toggle">辅助瞄准<button class="switch" id="swAssist" aria-label="辅助瞄准"></button></div>
-        <div class="toggle">灵敏度<span class="seg" id="sensSeg"><button data-sens="0">低</button><button data-sens="1">中</button><button data-sens="2">高</button></span></div>
+        <div class="toggle"><span data-t>音乐</span><button class="switch" id="swMusic" aria-label="音乐" data-t-aria="音乐"></button></div>
+        <div class="toggle"><span data-t>音效</span><button class="switch" id="swSfx" aria-label="音效" data-t-aria="音效"></button></div>
+        <div class="toggle"><span data-t>震动</span><button class="switch" id="swHaptic" aria-label="震动" data-t-aria="震动"></button></div>
+        <div class="toggle"><span data-t>辅助瞄准</span><button class="switch" id="swAssist" aria-label="辅助瞄准" data-t-aria="辅助瞄准"></button></div>
+        <div class="toggle"><span data-t>灵敏度</span><span class="seg" id="sensSeg"><button data-sens="0" data-t>低</button><button data-sens="1" data-t>中</button><button data-sens="2" data-t>高</button></span></div>
       </div>
-      <button class="btn second" id="resetBtn" style="margin-top:2.4cqh;font-size:3.8cqw">清除存档</button>
-      <p class="credits">辅助瞄准：准星压在敌人身上时会变“粘”，并轻轻跟着移动。<br>代码 MIT 开源 · 3D 用 Three.js · 模型和贴图 CC0</p>
+      <button class="btn second" id="resetBtn" style="margin-top:2.4cqh;font-size:3.8cqw" data-t>清除存档</button>
+      <p class="credits"><span data-t>辅助瞄准：准星压在敌人身上时会变“粘”，并轻轻跟着移动。</span><br><span data-t>代码 MIT 开源 · 3D 用 Three.js · 模型和贴图 CC0</span></p>
     </div>
   </section>
 
@@ -213,6 +213,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Save, Audio, Haptics, Ads, $, showScreen, countUp, toast, sleep, starsHTML, today } from './shell.js';
+import { loadLang, tr, translateDOM, fitText } from './i18n.js';
+
+await loadLang();
+translateDOM();
+fitText(document.querySelectorAll('.logo h1, .kicker, .menu .col > span:first-child'));
+document.title = tr('王牌靶场 · Range Rush');
 
 // ═════════════════════════ 1. 外壳 ═════════════════════════
 
@@ -721,14 +727,14 @@ function prepSoldier(root, akSource) {
 // tracer 是弹光颜色。
 
 const GUN_SKINS = [
-  { id: 'classic', name: '原厂木纹', price: 0 },
-  { id: 'black', name: '暗夜战术', price: 300, tint: 0x45484e, rough: 0.55, metal: 0.35 },
-  { id: 'desert', name: '沙漠迷彩', price: 400, camo: ['#c8b07e', '#a08454', '#e2d1a6', '#6e5a3a'] },
-  { id: 'jungle', name: '丛林迷彩', price: 500, camo: ['#5c7440', '#3a4a28', '#86985a', '#22301a'] },
-  { id: 'arctic', name: '极地白', price: 600, camo: ['#e6ebf0', '#bcc6d2', '#ffffff', '#8d9aaa'], tracer: 0xdff4ff },
-  { id: 'dragon', name: '赤龙', price: 800, tint: 0xc4281f, emissive: 0x5a0800, metal: 0.45, rough: 0.35, tracer: 0xff6a40 },
-  { id: 'neon', name: '霓虹', price: 1000, tint: 0x1c2036, emissive: 0x00c8ff, glow: 0.4, tracer: 0x6fe8ff },
-  { id: 'gold', name: '黄金', price: 1500, tint: 0xffc548, nomap: true, metal: 1, rough: 0.22, tracer: 0xffd76a },
+  { id: 'classic', name: tr('原厂木纹'), price: 0 },
+  { id: 'black', name: tr('暗夜战术'), price: 300, tint: 0x45484e, rough: 0.55, metal: 0.35 },
+  { id: 'desert', name: tr('沙漠迷彩'), price: 400, camo: ['#c8b07e', '#a08454', '#e2d1a6', '#6e5a3a'] },
+  { id: 'jungle', name: tr('丛林迷彩'), price: 500, camo: ['#5c7440', '#3a4a28', '#86985a', '#22301a'] },
+  { id: 'arctic', name: tr('极地白'), price: 600, camo: ['#e6ebf0', '#bcc6d2', '#ffffff', '#8d9aaa'], tracer: 0xdff4ff },
+  { id: 'dragon', name: tr('赤龙'), price: 800, tint: 0xc4281f, emissive: 0x5a0800, metal: 0.45, rough: 0.35, tracer: 0xff6a40 },
+  { id: 'neon', name: tr('霓虹'), price: 1000, tint: 0x1c2036, emissive: 0x00c8ff, glow: 0.4, tracer: 0x6fe8ff },
+  { id: 'gold', name: tr('黄金'), price: 1500, tint: 0xffc548, nomap: true, metal: 1, rough: 0.22, tracer: 0xffd76a },
 ];
 const gunSkinById = id => GUN_SKINS.find(s => s.id === id) || GUN_SKINS[0];
 
@@ -1729,9 +1735,9 @@ class Range {
       const t = n.t, alpha = 1 - clamp01((t - 0.55) / 0.35), pop = 1 + 0.5 * (1 - easeOut(clamp01(t / 0.15)));
       const x = p.x + 50 + n.dx;
       const blocked = n.dmg === 0;
-      txt(g, blocked ? '无效' : String(n.dmg), x, p.y - 40 - t * 90,
+      txt(g, blocked ? tr('无效') : String(n.dmg), x, p.y - 40 - t * 90,
         { size: (n.head ? 64 : blocked ? 38 : 46) * pop, color: n.head ? '#ff3b3b' : blocked || n.armor ? '#9fb4c8' : '#fff', w: 900, alpha, stroke: 8 });
-      if (n.head) txt(g, '爆头', x, p.y - 100 - t * 90, { size: 34, color: YEL, w: 900, alpha, stroke: 6 });
+      if (n.head) txt(g, tr('爆头'), x, p.y - 100 - t * 90, { size: 34, color: YEL, w: 900, alpha, stroke: 6 });
       else if (n.armor && !blocked) txt(g, '🛡', x, p.y - 96 - t * 90, { size: 30, alpha });
     }
 
@@ -1753,7 +1759,7 @@ class Range {
       if (onScreen && d.spawnT >= 1) {
         if (d.friendly) {
           box(g, top.x - 70, top.y - 30, 140, 50, 25, 'rgba(40,120,255,.88)', 'rgba(255,255,255,.7)');
-          txt(g, '人质', top.x, top.y - 4, { size: 30, color: '#fff', w: 900 });
+          txt(g, tr('人质'), top.x, top.y - 4, { size: 30, color: '#fff', w: 900 });
         } else if (d.tg.life) {
           const left = 1 - clamp01(d.tg.age / d.tg.life), w = 150;
           box(g, top.x - w / 2 - 3, top.y - 13, w + 6, 26, 13, 'rgba(0,0,0,.6)');
@@ -1840,9 +1846,9 @@ class Range {
     g.save();
     g.globalAlpha = clamp01(t / 0.12) * (1 - clamp01((t - 2.2) / 0.4));
     box(g, x - w, y - 36, w, 72, 14, 'rgba(10,12,18,.78)', friendly ? 'rgba(79,157,255,.9)' : head ? 'rgba(255,77,77,.8)' : 'rgba(255,255,255,.25)');
-    txt(g, '你', x - w + 30, y + 2, { size: 34, color: CYAN, w: 800, align: 'left' });
+    txt(g, tr('你'), x - w + 30, y + 2, { size: 34, color: CYAN, w: 800, align: 'left' });
     gunIcon(g, x - w + 90, y);
-    txt(g, friendly ? '人质 ✕' : '训练靶', x - w + 230, y + 2, { size: 34, color: friendly ? '#7fb6ff' : '#fff', w: 800, align: 'left' });
+    txt(g, friendly ? tr('人质 ✕') : tr('训练靶'), x - w + 230, y + 2, { size: 34, color: friendly ? '#7fb6ff' : '#fff', w: 800, align: 'left' });
     if (head) headIcon(g, x - 60, y);
     g.restore();
   }
@@ -1853,7 +1859,7 @@ class Range {
     const x = W - 50, y = MOBILE ? H * 0.785 : H * 0.9;
     const pulse = low ? 0.5 + 0.5 * Math.sin(app.clock * 14) : 0;
     const reloading = app.reloading > 0;
-    txt(g, reloading ? '换弹中' : String(app.ammo), x - 120, y, {
+    txt(g, reloading ? tr('换弹中') : String(app.ammo), x - 120, y, {
       size: reloading ? 50 : 88, w: 900, align: 'right', stroke: 6, strokeColor: 'rgba(0,0,0,.45)',
       color: low ? `rgb(255,${90 - pulse * 40},${90 - pulse * 40})` : '#fff',
     });
@@ -1868,7 +1874,7 @@ class Range {
 
 // ═════════════════════════ 2D 绘制工具 ═════════════════════════
 
-/** 画文字。opts: size, w(字重), color, align, alpha, stroke(描边宽度), strokeColor, glow(发光颜色) */
+/** 画文字。opts: size, w(字重), color, align, alpha, stroke(描边宽度), strokeColor, glow(发光颜色), max(最大宽度) */
 function txt(g, s, x, y, o = {}) {
   g.save();
   g.font = `${o.w ?? 700} ${o.size ?? 40}px ${FONT}`;
@@ -1879,14 +1885,14 @@ function txt(g, s, x, y, o = {}) {
     g.lineJoin = 'round';
     g.lineWidth = o.stroke;
     g.strokeStyle = o.strokeColor ?? 'rgba(0,0,0,.65)';
-    g.strokeText(s, x, y);
+    g.strokeText(s, x, y, o.max ?? 1000);
   }
   if (o.glow) {
     g.shadowColor = o.glow;
     g.shadowBlur = 24;
   }
   g.fillStyle = o.color ?? '#fff';
-  g.fillText(s, x, y);
+  g.fillText(s, x, y, o.max ?? 1000);   // 译文太长时横向压缩，不出屏
   g.restore();
 }
 
@@ -1935,9 +1941,9 @@ const FRIEND_PENALTY = 150;                            // 误伤人质扣分
 const TIME_CAP = 90;                                   // 弹药关 / 清场关的时间上限
 
 const CHAPTERS = [
-  { name: '训练场', en: 'TRAINING' },
-  { name: '移动靶', en: 'MOVING TARGETS' },
-  { name: '精英考核', en: 'ELITE' },
+  { name: tr('训练场'), en: 'TRAINING' },
+  { name: tr('移动靶'), en: 'MOVING TARGETS' },
+  { name: tr('精英考核'), en: 'ELITE' },
 ];
 
 /**
@@ -1960,38 +1966,38 @@ const STAGE_DEFAULTS = {
 };
 const STAGE_ROWS = [
   // 第 1 章 训练场
-  { name: '新兵报到', time: 30, z: [-6, -7], x: 1.0, tip: '拖动瞄准，开火打倒靶人。打头一枪倒，打身体要 4 枪。' },
-  { name: '双靶', time: 30, n: 2, z: [-6, -7.5], x: 1.4, tip: '同时出两个靶，打完一个马上转向下一个。' },
-  { name: '弹药有限', mode: 'ammo', ammo: 60, z: [-6, -8], tip: '只有两个弹匣，子弹打完就结束。点射比扫射省子弹。' },
-  { name: '拉远一点', time: 35, z: [-8, -10], x: 1.4, tip: '远处的靶小一些，可以开镜（右键 / 开镜按钮）再打。' },
-  { name: '爆头练习', time: 30, z: [-6, -7], headOnly: true, tip: '这关只有爆头算数，打身体没有伤害。' },
-  { name: '限时清场', mode: 'kills', kills: 8, n: 2, z: [-6, -8], x: 1.6, tip: '打倒 8 个靶人就过关，用时越短奖励越多。' },
-  { name: '会躲的靶', time: 35, n: 2, z: [-6, -8], life: 3, tip: '靶人头上有倒计时条，条走完就缩回去了。' },
-  { name: '压枪', time: 35, z: [-9, -11], bloom: true, tip: '连射时准星会往上跳，边打边往下拉；或者两三发一停。' },
-  { name: '三靶齐射', time: 40, n: 3, z: [-6, -9], x: 1.8, tip: '屏幕边上的箭头指着画面外的靶人。' },
-  { name: '新兵结业', time: 45, n: 2, z: [-6, -10], x: 1.8, life: 3.2, amp: 0.4, w: 1, bloom: true, boss: true, tip: '第一章的考核：远近都有，还会躲。' },
+  { name: tr('新兵报到'), time: 30, z: [-6, -7], x: 1.0, tip: tr('拖动瞄准，开火打倒靶人。打头一枪倒，打身体要 4 枪。') },
+  { name: tr('双靶'), time: 30, n: 2, z: [-6, -7.5], x: 1.4, tip: tr('同时出两个靶，打完一个马上转向下一个。') },
+  { name: tr('弹药有限'), mode: 'ammo', ammo: 60, z: [-6, -8], tip: tr('只有两个弹匣，子弹打完就结束。点射比扫射省子弹。') },
+  { name: tr('拉远一点'), time: 35, z: [-8, -10], x: 1.4, tip: tr('远处的靶小一些，可以开镜（右键 / 开镜按钮）再打。') },
+  { name: tr('爆头练习'), time: 30, z: [-6, -7], headOnly: true, tip: tr('这关只有爆头算数，打身体没有伤害。') },
+  { name: tr('限时清场'), mode: 'kills', kills: 8, n: 2, z: [-6, -8], x: 1.6, tip: tr('打倒 8 个靶人就过关，用时越短奖励越多。') },
+  { name: tr('会躲的靶'), time: 35, n: 2, z: [-6, -8], life: 3, tip: tr('靶人头上有倒计时条，条走完就缩回去了。') },
+  { name: tr('压枪'), time: 35, z: [-9, -11], bloom: true, tip: tr('连射时准星会往上跳，边打边往下拉；或者两三发一停。') },
+  { name: tr('三靶齐射'), time: 40, n: 3, z: [-6, -9], x: 1.8, tip: tr('屏幕边上的箭头指着画面外的靶人。') },
+  { name: tr('新兵结业'), time: 45, n: 2, z: [-6, -10], x: 1.8, life: 3.2, amp: 0.4, w: 1, bloom: true, boss: true, tip: tr('第一章的考核：远近都有，还会躲。') },
   // 第 2 章 移动靶
-  { name: '开始横移', time: 35, z: [-6.5, -9], amp: 0.8, w: 1.3, tip: '靶人会左右走，准星稍微提前一点。' },
-  { name: '人质', time: 35, n: 2, z: [-6, -8], x: 1.6, hostage: 0.3, tip: '穿蓝衣服、头上有“人质”标记的不要打，打中扣 150 分。' },
-  { name: '移动又会躲', time: 40, n: 2, amp: 0.7, w: 1.4, life: 3.2, z: [-6, -8.5] },
-  { name: '移动弹药关', mode: 'ammo', ammo: 60, n: 2, amp: 0.8, w: 1.5, bloom: true, z: [-6, -8.5], tip: '子弹有限，打移动靶更要点射。' },
-  { name: '移动爆头', time: 35, amp: 0.7, w: 1.2, headOnly: true, z: [-6, -7.5] },
-  { name: '快速横移', time: 40, amp: 1.2, w: 2.0, z: [-7, -10] },
-  { name: '清场救人质', mode: 'kills', kills: 10, n: 3, amp: 0.5, w: 1.2, hostage: 0.3, z: [-6, -9], x: 1.8 },
-  { name: '远距移动', time: 40, n: 2, z: [-9, -11.5], amp: 0.9, w: 1.6, bloom: true },
-  { name: '闪现靶', time: 40, n: 3, life: 2.1, amp: 0.4, w: 1, z: [-6, -9], x: 1.8, tip: '靶人只站两秒，看到就打。' },
-  { name: '移动靶考核', time: 50, n: 3, amp: 1.1, w: 1.9, life: 3.2, hostage: 0.2, bloom: true, z: [-6.5, -10], x: 1.8, boss: true },
+  { name: tr('开始横移'), time: 35, z: [-6.5, -9], amp: 0.8, w: 1.3, tip: tr('靶人会左右走，准星稍微提前一点。') },
+  { name: tr('人质'), time: 35, n: 2, z: [-6, -8], x: 1.6, hostage: 0.3, tip: tr('穿蓝衣服、头上有“人质”标记的不要打，打中扣 150 分。') },
+  { name: tr('移动又会躲'), time: 40, n: 2, amp: 0.7, w: 1.4, life: 3.2, z: [-6, -8.5] },
+  { name: tr('移动弹药关'), mode: 'ammo', ammo: 60, n: 2, amp: 0.8, w: 1.5, bloom: true, z: [-6, -8.5], tip: tr('子弹有限，打移动靶更要点射。') },
+  { name: tr('移动爆头'), time: 35, amp: 0.7, w: 1.2, headOnly: true, z: [-6, -7.5] },
+  { name: tr('快速横移'), time: 40, amp: 1.2, w: 2.0, z: [-7, -10] },
+  { name: tr('清场救人质'), mode: 'kills', kills: 10, n: 3, amp: 0.5, w: 1.2, hostage: 0.3, z: [-6, -9], x: 1.8 },
+  { name: tr('远距移动'), time: 40, n: 2, z: [-9, -11.5], amp: 0.9, w: 1.6, bloom: true },
+  { name: tr('闪现靶'), time: 40, n: 3, life: 2.1, amp: 0.4, w: 1, z: [-6, -9], x: 1.8, tip: tr('靶人只站两秒，看到就打。') },
+  { name: tr('移动靶考核'), time: 50, n: 3, amp: 1.1, w: 1.9, life: 3.2, hostage: 0.2, bloom: true, z: [-6.5, -10], x: 1.8, boss: true },
   // 第 3 章 精英考核
-  { name: '重甲', time: 40, z: [-6, -8], armor: true, tip: '重甲靶身体很硬，瞄头打。' },
-  { name: '重甲移动', time: 40, n: 2, armor: true, amp: 0.9, w: 1.6, z: [-6.5, -9] },
-  { name: '一枪一个', mode: 'ammo', ammo: 45, n: 2, headOnly: true, z: [-6, -8], x: 1.5, tip: '只有爆头算数，子弹也不多。' },
-  { name: '人质密集', time: 40, n: 3, hostage: 0.45, amp: 0.6, w: 1.4, life: 2.8, z: [-6, -9], x: 1.8 },
-  { name: '极限距离', time: 45, n: 2, z: [-10, -11.5], amp: 0.8, w: 1.4, bloom: true },
-  { name: '闪电清场', mode: 'kills', kills: 12, n: 3, amp: 1, w: 2, bloom: true, z: [-6.5, -10], x: 1.8 },
-  { name: '重甲闪现', time: 40, n: 3, armor: true, life: 2.4, z: [-6, -9], x: 1.8 },
-  { name: '最后一梭', mode: 'ammo', ammo: 60, n: 3, amp: 1.2, w: 2.2, bloom: true, hostage: 0.2, z: [-6.5, -10], x: 1.8 },
-  { name: '精英考核', time: 50, n: 3, armor: true, amp: 1.2, w: 2.4, life: 2.8, hostage: 0.25, bloom: true, z: [-6.5, -10.5], x: 1.8 },
-  { name: '王牌射手', time: 60, n: 3, armor: true, amp: 1.5, w: 2.6, life: 2.6, hostage: 0.25, bloom: true, z: [-7, -11.5], x: 1.8, boss: true, tip: '最后一关：重甲、人质、会躲、快速横移，全都有。' },
+  { name: tr('重甲'), time: 40, z: [-6, -8], armor: true, tip: tr('重甲靶身体很硬，瞄头打。') },
+  { name: tr('重甲移动'), time: 40, n: 2, armor: true, amp: 0.9, w: 1.6, z: [-6.5, -9] },
+  { name: tr('一枪一个'), mode: 'ammo', ammo: 45, n: 2, headOnly: true, z: [-6, -8], x: 1.5, tip: tr('只有爆头算数，子弹也不多。') },
+  { name: tr('人质密集'), time: 40, n: 3, hostage: 0.45, amp: 0.6, w: 1.4, life: 2.8, z: [-6, -9], x: 1.8 },
+  { name: tr('极限距离'), time: 45, n: 2, z: [-10, -11.5], amp: 0.8, w: 1.4, bloom: true },
+  { name: tr('闪电清场'), mode: 'kills', kills: 12, n: 3, amp: 1, w: 2, bloom: true, z: [-6.5, -10], x: 1.8 },
+  { name: tr('重甲闪现'), time: 40, n: 3, armor: true, life: 2.4, z: [-6, -9], x: 1.8 },
+  { name: tr('最后一梭'), mode: 'ammo', ammo: 60, n: 3, amp: 1.2, w: 2.2, bloom: true, hostage: 0.2, z: [-6.5, -10], x: 1.8 },
+  { name: tr('精英考核'), time: 50, n: 3, armor: true, amp: 1.2, w: 2.4, life: 2.8, hostage: 0.25, bloom: true, z: [-6.5, -10.5], x: 1.8 },
+  { name: tr('王牌射手'), time: 60, n: 3, armor: true, amp: 1.5, w: 2.6, life: 2.6, hostage: 0.25, bloom: true, z: [-7, -11.5], x: 1.8, boss: true, tip: tr('最后一关：重甲、人质、会躲、快速横移，全都有。') },
 ];
 
 /**
@@ -2063,11 +2069,11 @@ const STAGES = STAGE_ROWS.map((row, index) => {
 
 // 60 秒挑战：到了 at 秒切到下一级（最早的玩法）
 const CHALLENGE = [
-  { at: 0,  name: '固定靶',   en: 'STATIC',     z: [-6, -7.5],  x: 1.0, amp: 0,   w: 0,   bloom: false },
-  { at: 12, name: '拉远一点', en: 'FARTHER',    z: [-7, -10],   x: 1.6, amp: 0,   w: 0,   bloom: false },
-  { at: 24, name: '开始横移', en: 'STRAFING',   z: [-6.5, -9],  x: 1.2, amp: 0.8, w: 1.3, bloom: true },
-  { at: 36, name: '更快更远', en: 'FASTER',     z: [-7.5, -11], x: 1.0, amp: 1.3, w: 1.9, bloom: true },
-  { at: 48, name: '最后冲刺', en: 'FINAL PUSH', z: [-7, -11],   x: 0.8, amp: 1.6, w: 2.6, bloom: true },
+  { at: 0,  name: tr('固定靶'),   en: 'STATIC',     z: [-6, -7.5],  x: 1.0, amp: 0,   w: 0,   bloom: false },
+  { at: 12, name: tr('拉远一点'), en: 'FARTHER',    z: [-7, -10],   x: 1.6, amp: 0,   w: 0,   bloom: false },
+  { at: 24, name: tr('开始横移'), en: 'STRAFING',   z: [-6.5, -9],  x: 1.2, amp: 0.8, w: 1.3, bloom: true },
+  { at: 36, name: tr('更快更远'), en: 'FASTER',     z: [-7.5, -11], x: 1.0, amp: 1.3, w: 1.9, bloom: true },
+  { at: 48, name: tr('最后冲刺'), en: 'FINAL PUSH', z: [-7, -11],   x: 0.8, amp: 1.6, w: 2.6, bloom: true },
 ];
 const ROUND = 60;
 
@@ -2214,9 +2220,9 @@ const app = {
       const mult = Math.min(game.combo, 4);
       pts += (zone === 'head' ? KILL_PTS.head : KILL_PTS.body) * mult;
       d.respawnAt = this.t + RESPAWN_T;
-      const label = zone === 'head' ? '爆头击杀' : '击杀';
-      const multi = ['', '', '双杀', '三杀', '四杀'][game.combo] || '暴走';
-      game.pops.push({ text: `+${pts}`, sub: game.combo > 1 ? `${multi}！ ×${mult}` : label, t: 0, head: zone === 'head', big: game.combo > 1 });
+      const label = zone === 'head' ? tr('爆头击杀') : tr('击杀');
+      const multi = ['', '', tr('双杀'), tr('三杀'), tr('四杀')][game.combo] || tr('暴走');
+      game.pops.push({ text: `+${pts}`, sub: game.combo > 1 ? tr('{name}！ ×{n}', { name: multi, n: mult }) : label, t: 0, head: zone === 'head', big: game.combo > 1 });
       Sound.kill(game.combo);
       Haptics.hit();
     }
@@ -2229,7 +2235,7 @@ const app = {
     game.friendlyHits++;
     game.combo = 0;
     game.score = Math.max(0, game.score - FRIEND_PENALTY);
-    game.pops.push({ text: `-${FRIEND_PENALTY}`, sub: '误伤人质！', t: 0, bad: true });
+    game.pops.push({ text: `-${FRIEND_PENALTY}`, sub: tr('误伤人质！'), t: 0, bad: true });
     d.respawnAt = this.t + RESPAWN_T;
     Haptics.heavy();
   },
@@ -2239,7 +2245,7 @@ const app = {
     if (d.friendly) return;
     game.escaped++;
     game.combo = 0;
-    game.pops.push({ text: '跑了', t: 0, miss: true, at: new THREE.Vector3(this.range.targetX(d), HEAD_Y + 0.2, d.tg.z) });
+    game.pops.push({ text: tr('跑了'), t: 0, miss: true, at: new THREE.Vector3(this.range.targetX(d), HEAD_Y + 0.2, d.tg.z) });
     Sound.escape();
   },
 
@@ -2302,14 +2308,14 @@ const app = {
       this.rules = { ...stage };
       game.time = stage.mode === 'time' ? stage.time : 0;
       this.reserve = stage.mode === 'ammo' ? stage.ammo - MAG : Infinity;
-      game.banner = { t: 0, title: stage.name, sub: briefGoal(stage), tag: `第 ${stage.index + 1} 关` };
+      game.banner = { t: 0, title: stage.name, sub: briefGoal(stage), tag: tr('第 {n} 关', { n: stage.index + 1 }) };
       this.range.setTheme(stage.chapter);
     } else {
       this.rules = { ...STAGE_DEFAULTS };
       this.setLevel(0);
       game.time = ROUND;
       this.reserve = Infinity;
-      game.banner = { t: 0, title: '60 秒挑战', sub: '越往后越难，能拿多少分？', tag: 'CHALLENGE' };
+      game.banner = { t: 0, title: tr('60 秒挑战'), sub: tr('越往后越难，能拿多少分？'), tag: 'CHALLENGE' };
       this.range.setTheme(0);
     }
     Object.assign(this, {
@@ -2518,9 +2524,9 @@ const app = {
 
 /** 关卡目标的一句话描述。 */
 function briefGoal(S) {
-  if (S.mode === 'ammo') return `${S.ammo} 发子弹，尽量多得分`;
-  if (S.mode === 'kills') return `打倒 ${S.kills} 个靶人，越快越好`;
-  return `${S.time} 秒内尽量多得分`;
+  if (S.mode === 'ammo') return tr('{n} 发子弹，尽量多得分', { n: S.ammo });
+  if (S.mode === 'kills') return tr('打倒 {n} 个靶人，越快越好', { n: S.kills });
+  return tr('{n} 秒内尽量多得分', { n: S.time });
 }
 
 
@@ -2535,20 +2541,20 @@ function drawOverlay(g) {
       (game.kind === 'challenge' || game.stage.index < 2)) drawFirstHint(g);
   if (app.reloading > 0) drawReloadRing(g);
   if (game.state === 'ending') {
-    const text = { time: '时间到！', ammo: '弹药耗尽', clear: '清场！' }[game.endReason];
+    const text = { time: tr('时间到！'), ammo: tr('弹药耗尽'), clear: tr('清场！') }[game.endReason];
     const k = easeBack(clamp01(game.endT / 0.3));
     g.save();
     g.translate(W / 2, 560);
     g.scale(k, k);
     txt(g, text, 0, 0, { size: 120, color: game.endReason === 'clear' ? YEL : '#fff', w: 900, stroke: 16 });
-    if (game.bonus) txt(g, `用时 ${game.elapsed.toFixed(1)} 秒 · 时间奖励 +${game.bonus}`, 0, 110, { size: 42, color: '#fff', w: 800, stroke: 8 });
+    if (game.bonus) txt(g, tr('用时 {t} 秒 · 时间奖励 +{n}', { t: game.elapsed.toFixed(1), n: game.bonus }), 0, 110, { size: 42, color: '#fff', w: 800, stroke: 8 });
     g.restore();
   }
 }
 
 /** 左上角：分数、关卡名、星级进度条、连杀。 */
 function drawScore(g) {
-  const label = game.kind === 'stage' ? `第 ${game.stage.index + 1} 关 · ${game.stage.name}` : `60 秒挑战 · Lv ${game.level + 1}`;
+  const label = game.kind === 'stage' ? tr('第 {n} 关 · {name}', { n: game.stage.index + 1, name: game.stage.name }) : tr('60 秒挑战 · Lv {n}', { n: game.level + 1 });
   txt(g, label, 54, 170, { size: 32, align: 'left', color: 'rgba(255,255,255,.8)', w: 800, stroke: 5 });
   txt(g, String(game.score), 54, 240, { size: 92, align: 'left', color: '#fff', w: 900, stroke: 6 });
 
@@ -2563,14 +2569,14 @@ function drawScore(g) {
       txt(g, '★', sx, y + 8, { size: 44, color: on ? YEL : 'rgba(255,255,255,.35)', w: 900, stroke: 5, glow: on ? YEL : null });
     });
   } else {
-    txt(g, `最高 ${save.get('challengeBest')}`, 56, 308, { size: 32, align: 'left', color: 'rgba(255,255,255,.7)', w: 700, stroke: 5 });
+    txt(g, tr('最高 {n}', { n: save.get('challengeBest') }), 56, 308, { size: 32, align: 'left', color: 'rgba(255,255,255,.7)', w: 700, stroke: 5 });
   }
 
   const sinceKill = app.t - game.lastKill;
   if (game.combo > 1 && sinceKill < 3) {
     const alpha = 1 - clamp01((sinceKill - 2.4) / 0.6);
     box(g, 48, 352, 230, 58, 29, `rgba(255,90,54,${0.9 * alpha})`);
-    txt(g, `连杀 ×${Math.min(game.combo, 4)}`, 163, 382, { size: 34, color: '#fff', w: 800, alpha });
+    txt(g, tr('连杀 ×{n}', { n: Math.min(game.combo, 4) }), 163, 382, { size: 34, color: '#fff', w: 800, alpha });
   }
 }
 
@@ -2596,7 +2602,7 @@ function drawClock(g) {
   txt(g, text, 0, 2, { size: 58, color: '#fff', w: 900 });
   g.restore();
   if (!timed) {
-    const sub = S.mode === 'kills' ? `还要打倒 · ${game.elapsed.toFixed(1)}s / 目标 ${S.par}s` : '剩余子弹';
+    const sub = S.mode === 'kills' ? tr('还要打倒 · {t}s / 目标 {par}s', { t: game.elapsed.toFixed(1), par: S.par }) : tr('剩余子弹');
     txt(g, sub, W / 2, 190, { size: 30, color: 'rgba(255,255,255,.8)', w: 700, stroke: 5 });
   }
 }
@@ -2637,9 +2643,9 @@ function drawLevelBanner(g) {
 function drawFirstHint(g) {
   const alpha = 0.6 + 0.4 * Math.sin(app.clock * 4);
   let lines;
-  if (MOBILE) lines = ['拖动屏幕瞄准', '点一下打一发 · 按住右下角连射'];
-  else if (pointerLocked()) lines = ['移动鼠标瞄准 · 左键开火', '右键开镜 · R 换弹'];
-  else lines = ['拖动画面瞄准 · 空格/F 开火', 'A 开镜 · R 换弹'];
+  if (MOBILE) lines = [tr('拖动屏幕瞄准'), tr('点一下打一发 · 按住右下角连射')];
+  else if (pointerLocked()) lines = [tr('移动鼠标瞄准 · 左键开火'), tr('右键开镜 · R 换弹')];
+  else lines = [tr('拖动画面瞄准 · 空格/F 开火'), tr('A 开镜 · R 换弹')];
   lines.forEach((line, i) => txt(g, line, W / 2, 1290 + i * 64, { size: 44, color: '#fff', w: 800, stroke: 9, alpha }));
 }
 
@@ -2683,9 +2689,9 @@ function go(id) {
 function renderHome() {
   setCoins(save.get('coins'));
   const n = nextStage();
-  $('playSub').textContent = `第 ${n + 1} 关 · ${STAGES[n].name} · ★ ${totalStars()}/${STAGES.length * 3}`;
-  $('challengeBest').textContent = `最高 ${save.get('challengeBest')}`;
-  $('shopSub').textContent = `${save.get('skins').length}/${GUN_SKINS.length} 款`;
+  $('playSub').textContent = `${tr('第 {n} 关 · {name}', { n: n + 1, name: STAGES[n].name })} · ★ ${totalStars()}/${STAGES.length * 3}`;
+  $('challengeBest').textContent = tr('最高 {n}', { n: save.get('challengeBest') });
+  $('shopSub').textContent = tr('{n}/{total} 款', { n: save.get('skins').length, total: GUN_SKINS.length });
   const fresh = save.get('daily').last !== today();
   $('dailyBtn').innerHTML = fresh ? '🎁<span class="badge" style="top:-1cqw;right:-1cqw">1</span>' : '🎁';
   $('dailyBtn').style.position = 'relative';
@@ -2697,11 +2703,11 @@ function renderLevels(ch) {
   $('chapterTabs').innerHTML = CHAPTERS.map((c, i) =>
     `<button class="${i === ch ? 'on' : ''} ${stageUnlocked(i * 10) ? '' : 'locked'}" data-ch="${i}">${stageUnlocked(i * 10) ? '' : '🔒 '}${c.name}</button>`).join('');
   const got = save.get('stars').slice(ch * 10, ch * 10 + 10).reduce((a, b) => a + (b || 0), 0);
-  $('chapterInfo').innerHTML = `${CHAPTERS[ch].en} · 本章 <b>★ ${got}/30</b>`;
+  $('chapterInfo').innerHTML = `${CHAPTERS[ch].en} · ${tr('本章')} <b>★ ${got}/30</b>`;
   const next = nextStage();
   $('levelGrid').innerHTML = STAGES.slice(ch * 10, ch * 10 + 10).map(s => {
     const open = stageUnlocked(s.index), st = save.get('stars')[s.index] || 0;
-    return `<button class="lvl ${open ? '' : 'locked'} ${s.index === next && open ? 'next' : ''} ${s.boss ? 'boss' : ''}" data-stage="${s.index}" aria-label="第 ${s.index + 1} 关 ${s.name}">
+    return `<button class="lvl ${open ? '' : 'locked'} ${s.index === next && open ? 'next' : ''} ${s.boss ? 'boss' : ''}" data-stage="${s.index}" aria-label="${tr('第 {n} 关 · {name}', { n: s.index + 1, name: s.name })}">
       <b>${open ? s.index + 1 : '🔒'}</b><span class="stars">${open ? starsHTML(st) : ''}</span></button>`;
   }).join('');
 }
@@ -2710,23 +2716,23 @@ function renderLevels(ch) {
 function openBrief(i) {
   const S = STAGES[i];
   app.briefStage = S;
-  $('briefNum').textContent = `第 ${S.chapter + 1} 章 ${CHAPTERS[S.chapter].name} · 第 ${i + 1} 关`;
+  $('briefNum').textContent = `${tr('第 {n} 章 {name}', { n: S.chapter + 1, name: CHAPTERS[S.chapter].name })} · ${tr('第 {n} 关', { n: i + 1 })}`;
   $('briefName').textContent = S.name + (S.boss ? ' 👑' : '');
-  $('briefGoal').textContent = briefGoal(S) + ` · 拿到 ${S.stars[0]} 分过关`;
+  $('briefGoal').textContent = briefGoal(S) + ' · ' + tr('拿到 {n} 分过关', { n: S.stars[0] });
   const best = save.get('bestScore')[i] || 0;
   $('briefStars').innerHTML = S.stars.map((s, k) =>
-    `<li><span class="stars">${starsHTML(k + 1)}</span>${s} 分</li>`).join('') +
-    (best ? `<li style="color:var(--dim);font-size:3.4cqw">最高 ${best} 分</li>` : '');
+    `<li><span class="stars">${starsHTML(k + 1)}</span>${tr('{n} 分', { n: s })}</li>`).join('') +
+    (best ? `<li style="color:var(--dim);font-size:3.4cqw">${tr('最高 {n} 分', { n: best })}</li>` : '');
   const mods = [];
-  if (S.n > 1) mods.push(`👥 同时 ${S.n} 个靶`);
-  if (S.amp) mods.push(S.w > 1.8 ? '↔️ 快速横移' : '↔️ 横移');
-  if (-S.z[1] >= 10) mods.push('🔭 远距离');
-  if (S.life) mods.push(S.life < 2.5 ? '⚡ 闪现' : '⏳ 会躲');
-  if (S.hostage) mods.push('🧑 人质');
-  if (S.armor) mods.push('🛡 重甲');
-  if (S.headOnly) mods.push('💀 只算爆头');
-  if (S.bloom) mods.push('〰️ 连射散布');
-  if (!mods.length) mods.push('🎯 基础练习');
+  if (S.n > 1) mods.push(tr('👥 同时 {n} 个靶', { n: S.n }));
+  if (S.amp) mods.push(S.w > 1.8 ? tr('↔️ 快速横移') : tr('↔️ 横移'));
+  if (-S.z[1] >= 10) mods.push(tr('🔭 远距离'));
+  if (S.life) mods.push(S.life < 2.5 ? tr('⚡ 闪现') : tr('⏳ 会躲'));
+  if (S.hostage) mods.push(tr('🧑 人质'));
+  if (S.armor) mods.push(tr('🛡 重甲'));
+  if (S.headOnly) mods.push(tr('💀 只算爆头'));
+  if (S.bloom) mods.push(tr('〰️ 连射散布'));
+  if (!mods.length) mods.push(tr('🎯 基础练习'));
   $('briefMods').innerHTML = mods.map(m => `<span>${m}</span>`).join('');
   $('briefTip').textContent = S.tip || '';
   Sound.ui();
@@ -2749,23 +2755,23 @@ async function showResult() {
       d.stars[i] = Math.max(prevStars, stars);
       d.bestScore[i] = Math.max(d.bestScore[i] || 0, score);
     });
-    $t.textContent = stars ? (stars === 3 ? '完美！' : '过关！') : '差一点！';
+    $t.textContent = stars ? (stars === 3 ? tr('完美！') : tr('过关！')) : tr('差一点！');
     $t.className = 'result-title ' + (stars ? 'win' : 'lose');
-    $('resSub').textContent = stars ? `第 ${i + 1} 关 · ${S.name}` : `还差 ${S.stars[0] - score} 分过关`;
+    $('resSub').textContent = stars ? tr('第 {n} 关 · {name}', { n: i + 1, name: S.name }) : tr('还差 {n} 分过关', { n: S.stars[0] - score });
     $('nextBtn').hidden = !stars || i >= STAGES.length - 1;
     $('resStars').hidden = false;
-    $('menuBtn').textContent = '关卡';
+    $('menuBtn').textContent = tr('关卡');
   } else {
     const prev = save.get('challengeBest');
     newBest = score > prev;
     if (newBest) save.set('challengeBest', score);
     coins = Math.round(score / 30);
-    $t.textContent = newBest && score ? '新纪录！' : '时间到';
+    $t.textContent = newBest && score ? tr('新纪录！') : tr('时间到');
     $t.className = 'result-title ' + (newBest ? 'win' : 'lose');
-    $('resSub').textContent = `最高 ${Math.max(prev, score)} 分`;
+    $('resSub').textContent = tr('最高 {n} 分', { n: Math.max(prev, score) });
     $('nextBtn').hidden = true;
     $('resStars').hidden = true;
-    $('menuBtn').textContent = '首页';
+    $('menuBtn').textContent = tr('首页');
   }
   addCoins(coins);
   app.lastCoins = coins;
@@ -2807,7 +2813,7 @@ function renderShop() {
     return `<button class="item ${on ? 'equipped' : ''} ${have ? '' : 'locked'}" data-skin="${s.id}">
       <span class="gun-swatch" style="background-image:url(${swatchURL(s)})"></span>
       <span class="name">${s.name}</span>
-      ${on ? '<span class="state">使用中</span>' : have ? '<span class="state" style="color:var(--dim)">点击使用</span>'
+      ${on ? `<span class="state">${tr('使用中')}</span>` : have ? `<span class="state" style="color:var(--dim)">${tr('点击使用')}</span>`
         : `<span class="price"><span class="coin">¥</span>${s.price}</span>`}
     </button>`;
   }).join('');
@@ -2825,11 +2831,11 @@ function buySkin(id) {
     save.update(d => { d.coins -= s.price; d.skins.push(id); d.skin = id; });
     Sound.money();
     Haptics.hit();
-    toast(`获得「${s.name}」皮肤！`);
+    toast(tr('获得「{name}」皮肤！', { name: s.name }));
     setCoins(save.get('coins'), true);
   } else {
     Sound.fail();
-    toast(`金币不够，还差 ${s.price - save.get('coins')}`);
+    toast(tr('金币不够，还差 {n}', { n: s.price - save.get('coins') }));
     return;
   }
   app.range.setSkin(s);
@@ -2842,14 +2848,14 @@ function renderSettings() {
   $('swHaptic').classList.toggle('on', save.get('haptics'));
   $('swAssist').classList.toggle('on', save.get('assist'));
   for (const b of $('sensSeg').children) b.classList.toggle('on', +b.dataset.sens === save.get('sens'));
-  $('resetBtn').textContent = '清除存档';
+  $('resetBtn').textContent = tr('清除存档');
   app.resetArm = false;
 }
 
 /** 每日奖励：连续登录天数越多奖励越多（最多 7 天封顶）。 */
 function claimDaily() {
   const d = save.get('daily'), t = today();
-  if (d.last === t) { toast('今天的奖励已经领过了，明天再来'); return; }
+  if (d.last === t) { toast(tr('今天的奖励已经领过了，明天再来')); return; }
   const yesterday = new Date(Date.now() - 864e5);
   const y = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
   const streak = d.last === y ? Math.min(7, d.streak + 1) : 1;
@@ -2857,7 +2863,7 @@ function claimDaily() {
   save.update(s => { s.daily = { last: t, streak }; s.coins += amount; });
   Sound.money();
   Haptics.hit();
-  toast(`每日奖励 第 ${streak} 天：+${amount} 金币`);
+  toast(tr('每日奖励 第 {n} 天：+{amount} 金币', { n: streak, amount }));
   setCoins(save.get('coins'), true);
   renderHome();
 }
@@ -3018,7 +3024,7 @@ on('adBtn', async () => {
 $('chapterTabs').addEventListener('click', e => {
   const b = e.target.closest('[data-ch]');
   if (!b) return;
-  if (!stageUnlocked(+b.dataset.ch * 10)) { toast('先通过上一章的最后一关'); return; }
+  if (!stageUnlocked(+b.dataset.ch * 10)) { toast(tr('先通过上一章的最后一关')); return; }
   Sound.ui();
   renderLevels(+b.dataset.ch);
 });
@@ -3048,7 +3054,7 @@ $('sensSeg').addEventListener('click', e => {
   Sound.ui();
 });
 on('resetBtn', () => {
-  if (!app.resetArm) { app.resetArm = true; $('resetBtn').textContent = '再点一次确认清除'; return; }
+  if (!app.resetArm) { app.resetArm = true; $('resetBtn').textContent = tr('再点一次确认清除'); return; }
   try { localStorage.removeItem(save.key); } catch {}
   location.reload();
 });

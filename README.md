@@ -43,6 +43,7 @@ python3 -m http.server 8000
 ### 代码结构
 
 - `shell.js`：这个系列几个游戏共用的部分，包括存档、音频播放（音效 + 背景音乐 + 闪避）、震动、激励广告接口、页面切换。
+- `i18n.js` + `lang/*.json`：多语言（21 种，与 makegame.store 一致）。中文原文就是键，`tr('第 {n} 关', { n })` 查表并替换占位符；静态标签写 `data-t`。语言按 `?lang=` → 浏览器语言 → 英文的顺序选择。加一句文案时，在各个 `lang/<代码>.json` 里补上同样的键即可，缺的键会直接显示中文。
 - `shell.css`：共用的页面样式（首页、选关、结算、商店、设置）。
 - `index.html`：游戏本身，脚本按编号分成 11 段，每段开头有 `═══ N. … ═══` 分隔注释：
   1. 外壳（画质、存档字段）
@@ -117,6 +118,8 @@ Then open <http://localhost:8000/>. Add `?q=1` to force full-resolution renderin
 ### Code layout
 
 `shell.js` / `shell.css` are shared across the games in this series (save data, audio, haptics, rewarded-ad hook, screens). `index.html` is the game itself in 11 numbered sections. Add a level by adding a row to `STAGE_ROWS`; star targets come from `STAR_TABLE` (calibrated with an aim bot, 5 runs per level) or default to `autoStars()`.
+
+The game speaks 21 languages (the same set as makegame.store). The Chinese text is the key: `tr('第 {n} 关', { n })` looks it up in `lang/<code>.json` and fills the placeholders, and static markup uses `data-t`. The language comes from `?lang=`, then the browser, then English. To add a line of text, add the same key to each `lang/<code>.json`; a missing key shows the Chinese.
 
 ### Ads (optional)
 

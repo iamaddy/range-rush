@@ -46,6 +46,13 @@ button { font: inherit; color: inherit; }
 .logo h1 { margin: 2cqh 0 0; font-size: 14cqw; font-weight: 900; line-height: 1; letter-spacing: .01em;
   text-shadow: 0 .6cqh 0 rgba(0,0,0,.35), 0 0 8cqw color-mix(in srgb, var(--acc) 55%, transparent); }
 .logo .en { margin: 1cqh 0 0; color: var(--dim); font-size: 3.6cqw; font-weight: 700; letter-spacing: .32em; text-transform: uppercase; }
+html[lang="en"] .logo .en { display: none; }   /* 英文界面里标题本身就是英文名 */
+.logo { max-width: 100%; }
+.logo .kicker { max-width: 100%; box-sizing: border-box; }   /* 译文太长时由 fitText() 缩小字号 */
+.btn .col > span:first-child { display: block; }
+/* 阿拉伯语、波斯语：每段文字按自身方向排版（数字开头的句子也正确），整体布局不镜像 */
+html:is([lang="ar"], [lang="fa"]) .screen * { unicode-bidi: plaintext; }
+html:is([lang="ar"], [lang="fa"]) .btn .col { text-align: right; }
 
 .menu { width: 100%; display: grid; gap: 1.8cqh; margin-top: 6cqh; }
 .btn { position: relative; width: 100%; border: 0; border-radius: 4.5cqw; cursor: pointer; padding: 2.3cqh 5cqw;
