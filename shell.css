@@ -60,7 +60,7 @@ html:is([lang="ar"], [lang="fa"]) .btn .col { text-align: right; }
   transition: transform .12s, filter .12s; }
 .btn:active { transform: scale(.97); filter: brightness(.92); }
 .btn small { display: block; font-size: 3.1cqw; font-weight: 700; opacity: .75; letter-spacing: .02em; }
-.btn .col { text-align: left; line-height: 1.15; }
+.btn .col { text-align: left; line-height: 1.15; min-width: 0; }
 .btn.primary { background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 82%, #fff) 0%, var(--acc) 55%, color-mix(in srgb, var(--acc) 80%, #000) 100%);
   color: var(--ink-on-acc); box-shadow: 0 .8cqh 0 color-mix(in srgb, var(--acc) 50%, #000), 0 1.6cqh 5cqh color-mix(in srgb, var(--acc) 40%, transparent); }
 .btn.primary.big { padding: 3cqh 5cqw; font-size: 6.6cqw; }
@@ -69,7 +69,7 @@ html:is([lang="ar"], [lang="fa"]) .btn .col { text-align: right; }
 .btn.gold { background: linear-gradient(180deg, #ffe88a, #ffc928 55%, #d99a00); color: #4a2e00; box-shadow: 0 .7cqh 0 #9a6c00; }
 .btn[disabled] { opacity: .45; pointer-events: none; }
 .row { display: flex; gap: 2.4cqw; width: 100%; }
-.row > * { flex: 1; }
+.row > * { flex: 1; min-width: 0; }   /* 长译文不撑宽按钮，交给 fitText() 缩字 */
 .badge { position: absolute; top: -1.2cqh; right: 3cqw; padding: .5cqh 2.2cqw; border-radius: 99px; background: var(--bad);
   color: #fff; font-size: 2.8cqw; font-weight: 900; animation: wob 1.6s ease-in-out infinite; }
 @keyframes wob { 50% { transform: rotate(-6deg) scale(1.08); } }
