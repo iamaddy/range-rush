@@ -164,5 +164,13 @@
  "今天的奖励已经领过了，明天再来": "Ya recogiste la recompensa de hoy. Vuelve mañana",
  "每日奖励 第 {n} 天：+{amount} 金币": "Recompensa diaria, día {n}: +{amount} monedas",
  "先通过上一章的最后一关": "Supera antes el último nivel del capítulo anterior",
- "再点一次确认清除": "Toca otra vez para confirmar el borrado"
+ "再点一次确认清除": "Toca otra vez para confirmar el borrado",
+ "画质": "Gráficos",
+ "自动": "Auto",
+ "全屏": "Pantalla completa",
+ "退出全屏": "Salir de pantalla completa",
+ "加载中": "Cargando",
+ "加载失败": "Error al cargar",
+ "重试": "Reintentar",
+ "需要 WebGL 支持": "Se requiere WebGL"
 }

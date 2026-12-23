@@ -164,5 +164,13 @@
  "今天的奖励已经领过了，明天再来": "Hôm nay bạn đã nhận quà rồi, mai quay lại nhé",
  "每日奖励 第 {n} 天：+{amount} 金币": "Quà ngày thứ {n}: +{amount} xu",
  "先通过上一章的最后一关": "Hãy qua màn cuối của chương trước đã",
- "再点一次确认清除": "Chạm lần nữa để xác nhận xóa"
+ "再点一次确认清除": "Chạm lần nữa để xác nhận xóa",
+ "画质": "Đồ họa",
+ "自动": "Tự động",
+ "全屏": "Toàn màn hình",
+ "退出全屏": "Thoát toàn màn hình",
+ "加载中": "Đang tải",
+ "加载失败": "Không tải được",
+ "重试": "Thử lại",
+ "需要 WebGL 支持": "Cần hỗ trợ WebGL"
 }
