@@ -1,0 +1,4 @@
+*.hdr binary
+*.glb binary
+assets/packed/* linguist-generated=true
+vendor/engine.js -diff linguist-vendored=true
