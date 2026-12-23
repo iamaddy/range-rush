@@ -164,5 +164,13 @@
  "今天的奖励已经领过了，明天再来": "Hadiah hari ini sudah diambil. Datang lagi besok",
  "每日奖励 第 {n} 天：+{amount} 金币": "Hadiah harian hari ke-{n}: +{amount} koin",
  "先通过上一章的最后一关": "Selesaikan dulu level terakhir bab sebelumnya",
- "再点一次确认清除": "Ketuk sekali lagi untuk menghapus"
+ "再点一次确认清除": "Ketuk sekali lagi untuk menghapus",
+ "画质": "Grafis",
+ "自动": "Otomatis",
+ "全屏": "Layar penuh",
+ "退出全屏": "Keluar layar penuh",
+ "加载中": "Memuat",
+ "加载失败": "Gagal memuat",
+ "重试": "Coba lagi",
+ "需要 WebGL 支持": "Memerlukan WebGL"
 }

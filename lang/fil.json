@@ -164,5 +164,13 @@
  "今天的奖励已经领过了，明天再来": "Nakuha mo na ang premyo ngayon. Bumalik bukas",
  "每日奖励 第 {n} 天：+{amount} 金币": "Premyo sa araw {n}: +{amount} barya",
  "先通过上一章的最后一关": "Ipasa muna ang huling level ng nakaraang kabanata",
- "再点一次确认清除": "I-tap ulit para burahin"
+ "再点一次确认清除": "I-tap ulit para burahin",
+ "画质": "Graphics",
+ "自动": "Auto",
+ "全屏": "Full screen",
+ "退出全屏": "Lumabas sa full screen",
+ "加载中": "Naglo-load",
+ "加载失败": "Hindi na-load",
+ "重试": "Subukan muli",
+ "需要 WebGL 支持": "Kailangan ang WebGL"
 }

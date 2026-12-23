@@ -19,138 +19,260 @@ export class Save {
     this.key = 'gd:' + key + ':v2';
     this.defaults = defaults;
     let data = {};
-    try { data = JSON.parse(localStorage.getItem(this.key)) || {}; } catch { /* private mode */ }
+    try {
+      data = JSON.parse(localStorage.getItem(this.key)) || {};
+    } catch {
+      /* private mode */
+    }
     this.data = { ...structuredClone(defaults), ...data };
   }
-  get(k) { return this.data[k]; }
-  set(k, v) { this.data[k] = v; this.flush(); }
-  update(fn) { fn(this.data); this.flush(); }
+  get(k) {
+    return this.data[k];
+  }
+  set(k, v) {
+    this.data[k] = v;
+    this.flush();
+  }
+  update(fn) {
+    fn(this.data);
+    this.flush();
+  }
   flush() {
-    try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch { /* private mode */ }
+    try {
+      localStorage.setItem(this.key, JSON.stringify(this.data));
+    } catch {
+      /* private mode */
+    }
   }
 }
 
 // ───────────────────────── Audio ─────────────────────────
 
 /**
- * Sample player. Sounds are decoded once into AudioBuffers; each play() makes a
- * BufferSource with a small random pitch change so repeated hits don't sound identical.
- * Two buses: sfx and music. Music can be ducked under big moments.
+ * Web Audio mixer. Decoding is independent per sample. Nothing is queued to
+ * surprise the player after a slow download; time-critical cues have a small
+ * synthesized attack that also works with the sample server offline.
  */
 export class Audio {
   constructor(base, names, { music = null, sfxOn = true, musicOn = true } = {}) {
     this.base = base;
     this.names = names;
     this.musicName = music;
-    this.buffers = {};
     this.sfxOn = sfxOn;
     this.musicOn = musicOn;
+    this.buffers = {};
+    this.pending = new Map();
+    this.voices = new Set();
+    this.lastPlay = {};
     this.ctx = null;
     this.musicSrc = null;
     this.wantMusic = false;
-    this.lastPlay = {};
   }
 
-  /** Browsers only allow audio after a user gesture; call this from the first tap. */
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) {
+      this.resume();
+      return;
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const c = this.ctx = new AC();
+    try {
+      this.ctx = new AC({ latencyHint: 'interactive' });
+    } catch {
+      return;
+    }
+    const c = this.ctx;
     this.master = c.createGain();
+    this.master.gain.value = 0.72;
     this.master.connect(c.destination);
-    // a gentle compressor keeps stacked hits from clipping
+    // Protect the sum of music, gun, brass and hit confirmation.
     this.comp = c.createDynamicsCompressor();
-    this.comp.threshold.value = -10;
-    this.comp.ratio.value = 4;
+    this.comp.threshold.value = -8;
+    this.comp.knee.value = 12;
+    this.comp.ratio.value = 6;
+    this.comp.attack.value = 0.002;
+    this.comp.release.value = 0.13;
     this.comp.connect(this.master);
     this.sfx = c.createGain();
     this.sfx.gain.value = this.sfxOn ? 1 : 0;
     this.sfx.connect(this.comp);
     this.music = c.createGain();
-    this.music.gain.value = this.musicOn ? 0.55 : 0;
-    this.music.connect(this.master);
+    this.music.gain.value = this.musicOn ? 0.185 : 0;
+    this.music.connect(this.comp);
     this.duckGain = c.createGain();
     this.duckGain.connect(this.music);
-    this.load();
+    this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const wave = this.noise.getChannelData(0);
+    for (let i = 0; i < wave.length; i++) wave[i] = Math.random() * 2 - 1;
+    if (this.sfxOn) this.loadEffects();
+    this.resume();
   }
 
-  async load() {
-    const all = [...this.names, ...(this.musicName ? [this.musicName] : [])];
-    await Promise.all(all.map(async n => {
+  async load(name) {
+    if (this.buffers[name]) return this.buffers[name];
+    if (this.pending.has(name)) return this.pending.get(name);
+    const promise = (async () => {
       try {
-        const res = await fetch(`${this.base}${n}.mp3`);
-        const arr = await res.arrayBuffer();
-        this.buffers[n] = await new Promise((ok, fail) => this.ctx.decodeAudioData(arr, ok, fail));
-      } catch { /* a missing file just stays silent */ }
-    }));
-    if (this.wantMusic) this.startMusic();
+        const res = await fetch(this.base + name + '.mp3', {
+          priority: name === this.musicName ? 'low' : 'auto',
+        });
+        if (!res.ok) return;
+        this.buffers[name] = await this.ctx.decodeAudioData(await res.arrayBuffer());
+        return this.buffers[name];
+      } catch {
+        /* An unavailable sound must not interrupt the round. */
+      } finally {
+        this.pending.delete(name);
+      }
+    })();
+    this.pending.set(name, promise);
+    return promise;
+  }
+  loadEffects() {
+    if (this.ctx && this.sfxOn) for (const name of this.names) this.load(name);
   }
 
-  /**
-   * Play a sample. opts: vol (0..2), rate (playback rate), vary (random ± pitch),
-   * delay (seconds), gap (ignore repeats closer than this many seconds).
-   */
-  play(name, { vol = 1, rate = 1, vary = 0.04, delay = 0, gap = 0.03 } = {}) {
-    const c = this.ctx, buf = this.buffers[name];
-    if (!c || !buf || !this.sfxOn) return;
+  // Route a short source, optionally through a filter and a stereo panner.
+  voice(src, node, start, duration, vol, pan, tag, decay = false) {
+    const c = this.ctx;
+    if (this.voices.size >= 48) this.stopVoice(this.voices.values().next().value);
+    const env = c.createGain();
+    const end = start + duration;
+    const attack = Math.min(0.0018, duration * 0.07);
+    env.gain.setValueAtTime(0, start);
+    env.gain.linearRampToValueAtTime(vol, start + attack);
+    if (decay) env.gain.exponentialRampToValueAtTime(0.0001, end);
+    else {
+      env.gain.setValueAtTime(vol, end - Math.min(0.025, duration * 0.2));
+      env.gain.linearRampToValueAtTime(0, end);
+    }
+    node.connect(env);
+    if (pan && c.createStereoPanner) {
+      const p = c.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      env.connect(p).connect(this.sfx);
+    } else env.connect(this.sfx);
+    const v = { src, env, tag };
+    this.voices.add(v);
+    src.onended = () => {
+      this.voices.delete(v);
+      src.disconnect();
+      env.disconnect();
+    };
+  }
+  stopVoice(v) {
+    const t = this.ctx.currentTime;
+    v.env.gain.cancelScheduledValues(t);
+    v.env.gain.setTargetAtTime(0, t, 0.003);
+    v.src.stop(t + 0.012);
+    this.voices.delete(v);
+  }
+  clear(tag) {
+    for (const voice of this.voices) if (!tag || voice.tag === tag) this.stopVoice(voice);
+    if (!tag) this.lastPlay = {};
+  }
+
+  /** skip and length refer to seconds in the source recording. */
+  play(
+    name,
+    { vol = 1, rate = 1, vary = 0.04, delay = 0, gap = 0.03, skip = 0, length, pan = 0, tag = name } = {},
+  ) {
+    const c = this.ctx,
+      buf = this.buffers[name];
+    if (!c || !buf || !this.sfxOn) return false;
     const now = c.currentTime;
-    if (gap && this.lastPlay[name] && now - this.lastPlay[name] < gap) return;
-    this.lastPlay[name] = now;
+    if (gap && now - (this.lastPlay[tag] ?? -Infinity) < gap) return false;
+    this.lastPlay[tag] = now;
     const src = c.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary);
-    const g = c.createGain();
-    g.gain.value = vol;
-    src.connect(g).connect(this.sfx);
-    src.start(now + delay);
+    const speed = rate * (1 + (Math.random() * 2 - 1) * vary);
+    src.playbackRate.value = speed;
+    const start = now + delay;
+    const span = Math.min(length ?? buf.duration, buf.duration - skip);
+    if (span <= 0) return false;
+    this.voice(src, src, start, span / speed, vol, pan, tag);
+    src.start(start, skip, span);
+    return true;
   }
 
-  startMusic() {
+  /** Pitched steel / short filtered bursts. No network or decode latency. */
+  tone(hz, endHz, seconds, vol, { delay = 0, pan = 0, tag = 'tone', type = 'sine' } = {}) {
+    const c = this.ctx;
+    if (!c || !this.sfxOn) return;
+    const src = c.createOscillator(),
+      start = c.currentTime + delay;
+    src.type = type;
+    src.frequency.setValueAtTime(hz, start);
+    src.frequency.exponentialRampToValueAtTime(endHz, start + seconds);
+    this.voice(src, src, start, seconds, vol, pan, tag, true);
+    src.start(start);
+    src.stop(start + seconds);
+  }
+  burst(hz, endHz, seconds, vol, { delay = 0, pan = 0, q = 0.7, tag = 'burst' } = {}) {
+    const c = this.ctx;
+    if (!c || !this.sfxOn) return;
+    const src = c.createBufferSource(),
+      filter = c.createBiquadFilter(),
+      start = c.currentTime + delay;
+    src.buffer = this.noise;
+    filter.type = 'bandpass';
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(hz, start);
+    filter.frequency.exponentialRampToValueAtTime(endHz, start + seconds);
+    src.connect(filter);
+    this.voice(src, filter, start, seconds, vol, pan, tag, true);
+    src.start(start, Math.random() * Math.max(0, 1 - seconds), seconds);
+  }
+  async startMusic() {
     this.wantMusic = true;
-    const c = this.ctx, buf = this.buffers[this.musicName];
-    if (!c || !buf || this.musicSrc) return;
-    const src = this.musicSrc = c.createBufferSource();
+    const c = this.ctx;
+    if (!c || !this.musicName || !this.musicOn || this.musicSrc || this.starting) return;
+    this.starting = true;
+    const buf = await this.load(this.musicName);
+    this.starting = false;
+    if (!buf || !this.wantMusic || !this.musicOn || this.musicSrc) return;
+    const src = (this.musicSrc = c.createBufferSource());
     src.buffer = buf;
     src.loop = true;
+    this.duckGain.gain.cancelScheduledValues(c.currentTime);
     this.duckGain.gain.setValueAtTime(0, c.currentTime);
     this.duckGain.gain.linearRampToValueAtTime(1, c.currentTime + 1.2);
     src.connect(this.duckGain);
     src.start();
   }
 
-  stopMusic(fade = 0.6) {
-    this.wantMusic = false;
-    const src = this.musicSrc, c = this.ctx;
-    if (!src) return;
-    this.musicSrc = null;
-    const g = this.duckGain.gain;
-    g.cancelScheduledValues(c.currentTime);
-    g.setValueAtTime(g.value, c.currentTime);
-    g.linearRampToValueAtTime(0, c.currentTime + fade);
-    src.stop(c.currentTime + fade + 0.05);
-  }
-
-  /** Dip the music for `dur` seconds (big moments, slow motion). */
   duck(amount = 0.35, dur = 0.8) {
-    const c = this.ctx;
-    if (!c || !this.musicSrc) return;
-    const g = this.duckGain.gain, t = c.currentTime;
+    if (!this.musicSrc) return;
+    const g = this.duckGain.gain,
+      t = this.ctx.currentTime;
     g.cancelScheduledValues(t);
     g.setValueAtTime(g.value, t);
-    g.linearRampToValueAtTime(amount, t + 0.06);
+    g.linearRampToValueAtTime(amount, t + 0.04);
     g.linearRampToValueAtTime(1, t + dur);
   }
-
-  /** Music playback speed, e.g. slower during slow motion. */
-  musicRate(r) {
-    if (this.musicSrc) this.musicSrc.playbackRate.setTargetAtTime(r, this.ctx.currentTime, 0.08);
+  setSfx(on) {
+    this.sfxOn = on;
+    if (on) this.loadEffects();
+    else this.clear();
+    if (this.sfx) this.sfx.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.008);
   }
-
-  setSfx(on) { this.sfxOn = on; if (this.sfx) this.sfx.gain.value = on ? 1 : 0; }
-  setMusic(on) { this.musicOn = on; if (this.music) this.music.gain.value = on ? 0.55 : 0; }
-  suspend() { this.ctx?.suspend(); }
-  resume() { if (this.ctx?.state === 'suspended') this.ctx.resume(); }
+  setMusic(on) {
+    this.musicOn = on;
+    if (this.music) this.music.gain.setTargetAtTime(on ? 0.185 : 0, this.ctx.currentTime, 0.032);
+    if (on && this.wantMusic) this.startMusic();
+    if (!on && this.musicSrc) {
+      this.musicSrc.stop(this.ctx.currentTime + 0.16);
+      this.musicSrc = null;
+    }
+  }
+  suspend() {
+    this.ctx?.suspend().catch(() => {});
+  }
+  resume() {
+    if (this.ctx && ['suspended', 'interrupted'].includes(this.ctx.state) && !document.hidden) {
+      this.ctx.resume().catch(() => {});
+    }
+  }
 }
 
 // ───────────────────────── Haptics ─────────────────────────
@@ -158,10 +280,18 @@ export class Audio {
 export const Haptics = {
   on: true,
   /** Browsers block vibrate() until the user has tapped the page at least once. */
-  buzz(p) { if (this.on && (navigator.userActivation?.hasBeenActive ?? true)) navigator.vibrate?.(p); },
-  tap() { this.buzz(8); },
-  hit() { this.buzz(18); },
-  heavy() { this.buzz([30, 40, 30]); },
+  buzz(p) {
+    if (this.on && (navigator.userActivation?.hasBeenActive ?? true)) navigator.vibrate?.(p);
+  },
+  tap() {
+    this.buzz(8);
+  },
+  hit() {
+    this.buzz(18);
+  },
+  heavy() {
+    this.buzz([30, 40, 30]);
+  },
 };
 
 // ───────────────────────── Ads ─────────────────────────
@@ -172,35 +302,48 @@ export const Haptics = {
  * Without one, ad buttons are hidden and the game plays exactly the same.
  */
 export const Ads = {
-  get available() { return typeof window.GameAds?.rewarded === 'function'; },
+  get available() {
+    return typeof window.GameAds?.rewarded === 'function';
+  },
   async rewarded() {
     if (!this.available) return false;
-    try { return !!(await window.GameAds.rewarded()); } catch { return false; }
+    try {
+      return !!(await window.GameAds.rewarded());
+    } catch {
+      return false;
+    }
   },
 };
 
 // ───────────────────────── UI helpers ─────────────────────────
 
-export const $ = id => document.getElementById(id);
+export const $ = (id) => document.getElementById(id);
 
-/** Show one `.screen` by id (or none with null). The body gets a `screen-<id>` class. */
+/** Show one `.screen` by id (or none with null). Expose the current screen on body.dataset.screen. */
 export function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) {
     const on = s.id === id;
     s.classList.toggle('show', on);
     s.inert = !on;
+    if (on) s.scrollTop = 0;
   }
   document.body.dataset.screen = id || 'play';
 }
 
 /** Count a number up inside an element. */
-export function countUp(el, from, to, ms = 700) {
+export function countUp(el, from, to, ms = 700, current = () => true) {
   const t0 = performance.now();
-  return new Promise(done => {
-    const step = now => {
-      const u = Math.min(1, (now - t0) / ms), e = 1 - (1 - u) ** 3;
+  return new Promise((done) => {
+    const step = (now) => {
+      if (!current()) {
+        done();
+        return;
+      }
+      const u = Math.min(1, (now - t0) / ms),
+        e = 1 - (1 - u) ** 3;
       el.textContent = Math.round(from + (to - from) * e);
-      if (u < 1) requestAnimationFrame(step); else done();
+      if (u < 1) requestAnimationFrame(step);
+      else done();
     };
     requestAnimationFrame(step);
   });
@@ -218,11 +361,11 @@ export function toast(text, ms = 1800) {
   setTimeout(() => el.remove(), ms + 400);
 }
 
-export const sleep = ms => new Promise(r => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Stars as markup: n filled of 3. */
 export function starsHTML(n, cls = '') {
-  return [0, 1, 2].map(i => `<i class="star ${i < n ? 'on' : ''} ${cls}">★</i>`).join('');
+  return [0, 1, 2].map((i) => `<i class="star ${i < n ? 'on' : ''} ${cls}">★</i>`).join('');
 }
 
 /** Today's date as YYYY-MM-DD in local time (for daily rewards). */

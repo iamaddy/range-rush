@@ -7,7 +7,10 @@
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "build": "node tools/build.mjs",
-    "engine": "node tools/bundle-engine.mjs"
+    "engine": "node tools/bundle-engine.mjs",
+    "test:layout": "node tests/layout.mjs",
+    "check:cdn": "node tools/check-cdn.mjs",
+    "benchmark": "node tests/benchmark.mjs"
   },
   "devDependencies": {
     "@fontsource/barlow-condensed": "5.3.1",

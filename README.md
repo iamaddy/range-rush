@@ -1,134 +1,117 @@
-# 🎯 王牌靶场 · Range Rush
+# 王牌靶场 · Range Rush
 
-[中文](#中文) · [English](#english)
+[中文](#中文) · [English](#english) · [MIT](LICENSE)
 
-<p align="center"><img src="screenshot.jpg" width="300" alt="王牌靶场"></p>
-
----
+![Range Rush gameplay](screenshot.jpg)
 
 ## 中文
 
-“游戏拆解”短视频里拆过的一个射击游戏，做成了完整的网页小游戏。用 [Three.js](https://threejs.org/) r160 渲染；射线判定、后坐力、受击反馈都是手写的，没有构建步骤。场景和视频里一样：沙色院落训练场、士兵靶人、第一人称 AK，模型和贴图都是 CC0 素材，放在 `assets/` 里。
+在沙色院落里挑战 30 关，或在 60 秒内冲击最高分。身体命中 4 枪、爆头 1 枪。3 秒内连续击倒靶人，击杀奖励最多翻到 4 倍。连射后坐力有固定轨迹，可以练习压枪。
 
-**玩法**：第一人称打靶。身体 4 枪、爆头 1 枪（头盔会被打飞），3 秒内连续击杀分数翻倍（双杀、三杀……最多 ×4）。
+- 三章分别是训练场、移动靶和精英考核。每关分三档星级，一星即可解锁下一关。
+- 有限时得分、有限弹药和限时清场，后续加入多靶、横移、远距、会躲的靶、重甲和仅限爆头。误伤蓝色人质扣 150 分。
+- 闯关、挑战和每日奖励都可以赚金币。商店有 8 款枪皮肤，只改外观。
+- 存档保存在当前浏览器、当前站点的 `gd:range:v2` 下。兼容旧进度。浏览器禁用存储时仍可游玩，关闭页面后无法保留新进度。
 
-**内容**
+### 操作
 
-- **闯关**：30 关分 3 章（训练场 / 移动靶 / 精英考核），每关 3 星目标，过关解锁下一关。关卡类型有限时得分、子弹有限、限时清场三种，难点逐步加入：
-  - 同时出 2~3 个靶人，画面外的用屏幕边上的箭头指出来
-  - 横移、远距离、连射散布
-  - 会躲的靶：头上有倒计时条，没打倒就缩回去了
-  - 人质：穿蓝衣服，打中扣分
-  - 重甲（打身体只有一半伤害）、只算爆头
-- **60 秒挑战**：最早的玩法，60 秒内越来越远、越来越快，挑战最高分。
-- **金币和皮肤**：闯关和挑战都能赚金币，商店里 8 款枪皮肤（迷彩、赤龙、霓虹、黄金……只改外观）。每日登录奖励，连续登录奖励更多。
-- **手感**：命中“×”、伤害数字、击杀停顿、头盔飞出、镜头抖动、弹壳、手机震动。触屏有辅助瞄准（准星压在敌人身上会变“粘”、并跟着横移），设置里可关，灵敏度三档可调。
-- **音效和音乐**：真实录音质感的枪声、弹壳、换弹、命中、爆头音效和背景音乐，设置里可分别开关。
-- 每章一种光线：白天、黄昏、傍晚。
+| 操作 | 电脑键鼠 | 触屏 |
+| --- | --- | --- |
+| 瞄准 | 移动鼠标。未锁定时拖动，或用方向键，按住 Shift 可微调 | 拖动场景 |
+| 开火 | 左键，或空格 / F。按住连射 | 轻触打一发，按住开火按钮连射 |
+| 开镜 | 按住右键，或用 A / E 切换 | 点开镜按钮 |
+| 换弹 | R | 点换弹按钮 |
+| 暂停与继续 | Esc 暂停，P 暂停或继续 | 右上角暂停 |
+| 全屏 | G 或首页全屏按钮，需浏览器支持 | 首页全屏按钮，需浏览器支持 |
 
-**操作**：手机竖屏：拖动瞄准，轻点打一发，右下角按住连射，开镜 / 换弹按钮。电脑：开始后锁定鼠标，移动鼠标瞄准、左键开火、右键开镜、`R` 换弹、`Esc` 暂停；如果浏览器不让锁定鼠标，就拖动画面瞄准，`空格` / `F` 开火，`A` 开镜。进度保存在浏览器本地（localStorage）。
+鼠标锁定需要浏览器允许。切出页面或失去锁定时游戏暂停。设置内可更改灵敏度、辅助瞄准、音乐、音效、震动和画质。触屏默认开辅助瞄准。自动画质只动态缩放 3D 画布，准星与界面独立渲染。
 
-**里面拆到的技巧**：射线判定、固定弹道后坐力（可以压枪）、连射散布、分部位碰撞盒、命中提示、击杀停顿。
+### 本地运行与部署
 
-### 本地运行
+仓库已带可直接运行的静态资源和本地 Three.js 引擎。请使用 HTTP 服务，ES 模块无法通过直接双击 HTML 正常加载。
 
-用到了 ES Module 和 import map，要通过 HTTP 打开，直接双击 HTML 不行：
-
-```bash
+```sh
 python3 -m http.server 8000
 ```
 
-然后打开 <http://localhost:8000/>。Three.js 从 jsDelivr CDN 加载，第一次打开需要联网。URL 加 `?q=1` 强制满分辨率渲染（默认按屏幕大小自动降分辨率）。
+打开 [localhost:8000](http://localhost:8000/)。浏览器需要支持 WebGL、WebAssembly 和 ES 模块。无需 Node.js 即可游玩。发布时建议用 Node.js 22.12+ 或 24 和 npm 生成精简目录。
 
-### 代码结构
+```sh
+npm ci
+npm run build
+python3 -m http.server 8000 --directory dist
+```
 
-- `shell.js`：这个系列几个游戏共用的部分，包括存档、音频播放（音效 + 背景音乐 + 闪避）、震动、激励广告接口、页面切换。
-- `i18n.js` + `lang/*.json`：多语言（21 种，与 makegame.store 一致）。中文原文就是键，`tr('第 {n} 关', { n })` 查表并替换占位符；静态标签写 `data-t`。语言按 `?lang=` → 浏览器语言 → 英文的顺序选择。加一句文案时，在各个 `lang/<代码>.json` 里补上同样的键即可，缺的键会直接显示中文。
-- `shell.css`：共用的页面样式（首页、选关、结算、商店、设置）。
-- `index.html`：游戏本身，脚本按编号分成 11 段，每段开头有 `═══ N. … ═══` 分隔注释：
-  1. 外壳（画质、存档字段）
-  2. 常量（弹匣、射速、部位伤害、弹道路线 `PATTERN`）
-  3. 音效（`assets/sfx/` 里的音频，按事件挑选）
-  4. 贴图和模型（canvas 画的靶纸 / 弹孔 / 火光、枪皮肤，加载 `assets/` 里的素材，给士兵上色摆姿势）
-  5. 粒子
-  6. 靶人（士兵模型 + 看不见的分部位碰撞盒，人质换色，缩回去的动画）
-  7. 靶场（院落场景、第一人称枪、射线检测、准星、靶人头上的标记）
-  8. 关卡表 `STAGE_ROWS`、星级 `STAR_TABLE`、60 秒挑战难度表 `CHALLENGE`、开火、后坐力、出靶、辅助瞄准
-  9. 画面叠加（得分、星级进度、计时、击杀飘字）
-  10. 页面（首页、选关、关卡说明、结算、商店、设置、每日奖励）
-  11. 输入和主循环
+部署 `dist/` 内的文件即可，必须保留相对目录和许可证。也可从仓库根目录直接托管源码。服务端为 JS、CSS、JSON、HTML 开启 Brotli 或 gzip。带哈希的文件可长期缓存，`index.html`、未带哈希的脚本与语言表应重新验证。
 
-调试时可以在控制台里用 `window.app`、`window.game`、`window.STAGES` 查看状态。
+| 参数 | 用途 |
+| --- | --- |
+| `?lang=en` | 强制语言。缺省依次尝试浏览器语言和英语，中文用 `zh` |
+| `?cdn=0` | 所有资源都从当前站点加载，适合本地或禁止外部资源的宿主 |
+| `?cdn=1` | 在 HTTP 环境也测试固定版本的 jsDelivr 资源 |
+| `?q=1` | 固定原生像素密度，单边上限 4096。小数可指定相对密度 |
 
-想加关卡，往 `STAGE_ROWS` 里加一行；星级门槛不在 `STAR_TABLE` 里的话由 `autoStars()` 按难度估算。现有 30 关的星级是用一个自动瞄准机器人每关跑 5 次校准的。
+嵌入时让 iframe 占满可用区域，原生适配窗口大小和横竖屏。允许全屏。若使用 sandbox，并且需要鼠标锁定，请在宿主明确允许 `allow-pointer-lock`。当前 MAKEGAME 旧版同源播放器会固定成 9:16，`viewport.js` 只对匹配该游戏路径和结构的旧版播放器应用兼容样式。宿主改为自适应后可移除兼容逻辑。
 
-### 接入广告（可选）
+### 实现
 
-宿主页面（小程序壳、App WebView）提供 `window.GameAds = { rewarded: () => Promise<boolean> }`，结算页就会出现“看广告 · 奖励翻倍”按钮。没有这个对象时按钮不显示，游戏完全一样。
+| 文件 | 负责的部分 |
+| --- | --- |
+| `index.html`、`shell.css` | 可独立显示的菜单、弹窗、触屏操作和载入提示 |
+| `game.js`、`shared.js` | 关卡、计分、出靶、射速、后坐力和主循环。新增关卡可扩展 `STAGE_ROWS`，星级取自 `STAR_TABLE` 或 `autoStars()` |
+| `range.js`、`courtyard.js` | 三章光照、雾、天空、地形、靶场、骨骼动画、射线命中与反馈 |
+| `armory.js`、`skins.js`、`effects.js` | 第一人称枪械、手臂、换弹、装备、烟雾与弹壳 |
+| `controls.js`、`viewport.js`、`hud.js` | 输入、分辨率与瞄准界面 |
+| `delivery.js`、`scene-assets.js`、`packed.js` | 版本固定、文件校验、同源回退、核心与可选素材分批解码 |
+| `sound.js`、`shell.js` | 事件音效、Web Audio 混音、存档、震动和页面切换 |
+| `i18n.js`、`lang/*.json` | 21 种语言。中文原文是翻译键，新增文字需保留变量名 |
 
-### 部署
+可选的激励广告接口为 `window.GameAds = { rewarded: () => Promise<boolean> }`。仅在宿主提供接口、当局有奖励时显示翻倍按钮。
 
-纯静态文件，放到 GitHub Pages、Netlify、Vercel 或任何静态托管都可以。
+### 验证与素材维护
 
-### 素材
+```sh
+npm test
+npx playwright install chromium
+npm run test:browser
+npm run test:layout
+npm run check:cdn
+```
 
-`assets/` 里的模型和贴图都是 CC0（公有领域），可以随意使用：
+浏览器测试可通过 `CHROMIUM` 指定现有可执行文件。先构建再设置 `WEB_ROOT=dist`，可验收发布目录。测试覆盖 30 关、挑战模式、连射资源上限、触屏横竖屏、鼠标锁定和降级、声音、加载中取消、CDN 回退以及 WebGL 错误。布局测试覆盖 21 种语言的 5 个菜单和 12 种窗口大小。CDN 检查单独运行，需要 curl 和网络。
 
-- 士兵：“Low Poly Modern Soldier”，作者 erik90mx，来自 [OpenGameArt](https://opengameart.org/)
-- AK-47 高模：来自 [OpenGameArt](https://opengameart.org/)
-- 木箱、军用木箱、油桶、油罐、墙面 / 地面贴图、HDR 天空：来自 [Poly Haven](https://polyhaven.com/)
+若要比较旧版，先在另一目录检出 `c581bee`，然后运行 `npm run benchmark -- /path/to/old-checkout 3`。使用相同的 Chromium 软件渲染和本地 gzip 服务，关闭缓存与音频，模拟下行 10 Mbps、延迟 60 ms。旧版 Three.js 由相同 npm 版本镜像，新版使用 `dist/` 与 `?cdn=0`。结果反映此测试条件下菜单可操作和首帧提交的时间。真实网络与 GPU 会有差异。
 
-士兵的迷彩、头盔、持枪姿势是代码里加的（`prepSoldier()`）。
+在浏览器性能面板中查看本地时间标记。游戏不上传这些数据。
 
-音效和背景音乐（`assets/sfx/`）用 ElevenLabs 生成。
+- 加载与回退包括 `range:menu`、`range:renderer`、`range:core`、`range:decoded`、`range:ready`、`range:details` 和 `range:cdn-fallback`。
+- 每局记录点击开始 `range:start-request`、开始模拟 `range:play`、首帧提交 `range:first-frame`、首次有效开火 `range:first-shot` 和结算 `range:result`。只保留最近一局。取消等待、放弃本局或没有开枪时会缺少相应步骤。
 
-### 许可证
+发布版内置默认英文表，省去一次网络往返。其他语言加载失败或超时会回退到内置英文，未构建的源码回退到中文字串。更新翻译后请重新构建。
 
-代码：[MIT](LICENSE)。模型和贴图：CC0，见上。
+调试时可查看 `window.app`、`window.game` 和 `window.STAGES`。
 
----
+原始 CC0 模型、贴图和天空保留在仓库。打包产物包含 6 个 Meshopt GLB、9 张 WebP 和低分辨率 HDR 光照探针。总计 1,875,734 字节，开局所需的 6 个文件为 938,928 字节。其余细节随后补齐，节省流量模式会跳过部分装饰。数字仅指 3D 资源。
+
+- `npm run engine` 重新打包 `vendor/engine.js` 与相邻许可证。
+- `npm run assets` 重新生成 `assets/packed/`、`packed.js` 与字体。更改源文件后，清理工作树中已不在清单内的旧哈希文件。重新构建前确认目标平台的字节数和哈希。
+- HTTPS 默认从 jsDelivr 的完整提交 SHA 读取数据文件。当前版本固定在 [6c25a3e](https://github.com/iamaddy/range-rush/commit/6c25a3eca369e9d3c3e0520717887a27f4e94e2d)。文件长度或可用时的 SHA-256 前 12 位十六进制校验不符、失败或超时都会回退同源。
+- 更新素材需先让包含新素材的提交可访问，再将其 40 位 SHA 写入 `delivery.js`，执行 `npm run check:cdn`。若合并方式改写了提交历史，发布前重新确认固定地址可解析。不要把 CDN 指向浮动分支。
 
 ## English
 
-A shooting game from a Chinese short-video series that breaks down how games are made, rebuilt as a complete browser game. Rendered with [Three.js](https://threejs.org/) r160; hitscan, recoil and hit feedback are hand-written, no build step. The scene matches the video: a sandstone courtyard range, soldier targets and a first-person AK, built from CC0 models and textures in `assets/`.
+Range Rush is a static, first-person target game in a sandstone courtyard. Play 30 campaign levels or race the 60-second clock. Four torso hits or one headshot drop a standard target. Chain kills within three seconds for a multiplier up to ×4. Avoid blue hostages. The eight weapon finishes are cosmetic. Progress stays in local storage.
 
-**How to play**: First-person target range. 4 body shots or 1 headshot (which knocks the helmet off); kills within 3 seconds chain into a multiplier (double kill, triple kill… up to ×4).
+### Play and run
 
-**What's in it**
+- Desktop supports mouse look, left-button fire, right-button sights, R to reload, Esc to pause, P to pause or resume and G for fullscreen. If pointer lock is unavailable, drag or use the arrow keys, hold Shift for precision, fire with Space or F, and toggle sights with A or E.
+- On a touchscreen, drag to aim, tap for one shot or hold Fire. Aim and reload have separate buttons. Aim assist, sensitivity and quality are adjustable.
+- Serve the checkout over HTTP with `python3 -m http.server 8000`. The runtime is checked in. Use `npm ci` and `npm run build` to publish only the contents of `dist/` under any static URL prefix.
+- HTTPS requests the versioned 3D data from jsDelivr and falls back to matching local files. Use `?lang=en&cdn=0` to stay entirely on the current origin. The game code, Three.js, audio and fonts are local. The menu is available while the first six assets and shaders load.
+- Run `npm test`, `npm run test:browser`, `npm run test:layout` and optionally `npm run check:cdn`. The browser tests need Chromium. The Chinese section above lists build, benchmark and release instructions.
 
-- **Campaign**: 30 levels in 3 chapters, 3 stars each, unlocked in order. Timed, limited-ammo and clear-the-range levels, adding as you go: 2–3 targets at once (edge arrows point to off-screen ones), strafing, distance, spray bloom, targets that duck away when their timer runs out, blue-shirted hostages that cost points, heavy armor and headshot-only rounds.
-- **60-second challenge**: the original mode; targets get farther and faster. Chase a high score.
-- **Coins and skins**: earn coins in both modes, spend them on 8 cosmetic gun skins. Daily login reward with a streak bonus.
-- **Feel**: hit markers, damage numbers, kill hit-stop, flying helmets, screen shake, shell casings, haptics. Touch aim assist (sticky crosshair that follows strafing targets) can be turned off; three sensitivity levels.
-- **Sound**: recorded-style gunshots, casings, reloads, hits, headshots and a music loop, each with its own toggle.
-- One lighting mood per chapter: day, golden hour, dusk.
+### 素材与许可证 · Credits and licenses
 
-**Controls**: Phone (portrait): drag to aim, tap for a single shot, hold the fire button for full auto, plus aim and reload buttons. Desktop: the mouse locks after Start; move to aim, left click to fire, right click to aim down sights, `R` to reload, `Esc` to pause. Without pointer lock, drag to aim and use `Space` / `F` to fire, `A` to aim. Progress is stored in your browser (localStorage).
-
-### Run locally
-
-It uses ES modules and an import map, so serve it over HTTP:
-
-```bash
-python3 -m http.server 8000
-```
-
-Then open <http://localhost:8000/>. Add `?q=1` to force full-resolution rendering.
-
-### Code layout
-
-`shell.js` / `shell.css` are shared across the games in this series (save data, audio, haptics, rewarded-ad hook, screens). `index.html` is the game itself in 11 numbered sections. Add a level by adding a row to `STAGE_ROWS`; star targets come from `STAR_TABLE` (calibrated with an aim bot, 5 runs per level) or default to `autoStars()`.
-
-The game speaks 21 languages (the same set as makegame.store). The Chinese text is the key: `tr('第 {n} 关', { n })` looks it up in `lang/<code>.json` and fills the placeholders, and static markup uses `data-t`. The language comes from `?lang=`, then the browser, then English. To add a line of text, add the same key to each `lang/<code>.json`; a missing key shows the Chinese.
-
-### Ads (optional)
-
-If the host page provides `window.GameAds = { rewarded: () => Promise<boolean> }`, the result screen shows a "watch an ad to double the reward" button. Without it the button is hidden.
-
-### Assets
-
-Models and textures in `assets/` are CC0: the soldier ("Low Poly Modern Soldier" by erik90mx) and AK-47 from [OpenGameArt](https://opengameart.org/); crates, barrel, jerrycan, wall / ground textures and the HDR sky from [Poly Haven](https://polyhaven.com/). Sound effects and music in `assets/sfx/` were generated with ElevenLabs.
-
-### License
-
-Code: [MIT](LICENSE). Models and textures: CC0, see above.
+- Code is [MIT](LICENSE). Models and source textures are CC0. The soldier is **Low Poly Modern Soldier** by erik90mx. The soldier and AK-47 are from [OpenGameArt](https://opengameart.org/). Crates, barrel, jerrycan, wall and floor textures and HDR source are from [Poly Haven](https://polyhaven.com/).
+- The original music and recordings in `assets/sfx/` were generated with ElevenLabs. The mixer adds synthesized event cues. The illustrated menu cover was generated with OpenAI image generation. The gameplay screenshot is captured from the running game.
+- Three.js r160 and meshoptimizer are distributed under their [Three.js](vendor/three-LICENSE.txt) and [meshoptimizer](vendor/meshoptimizer-LICENSE.txt) MIT licenses. [Teko](assets/fonts/teko-LICENSE.txt) and [Barlow Condensed](assets/fonts/barlow-condensed-LICENSE.txt) are distributed under the SIL Open Font License.
