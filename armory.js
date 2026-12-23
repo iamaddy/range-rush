@@ -2,7 +2,6 @@ import * as T from './vendor/engine.js';
 import { makeCanvas, rng, clamp01, easeIO } from './shared.js';
 
 const V = T.Vector3;
-const up = new V(0, 1, 0);
 const finishes = new Map();
 
 // Neutral luminance maps can be tinted by any of the existing skins. UVs are
@@ -60,8 +59,7 @@ export function finishRifle(mesh) {
   m.bumpScale = wood ? 0.0018 : 0.00042;
 }
 
-// Merge small pieces by material, e.g. all the flex joints and knuckle guards
-// render as one mesh. Parent transforms still drive soft recoil and reloads.
+// Merge the smaller target and helmet details into one mesh per material.
 function parts(parent) {
   const geometries = [];
   function add(geo, color, position, rotation) {
@@ -97,91 +95,6 @@ function parts(parent) {
   return { add, pill, finish };
 }
 
-export function addHands(g, camo, arms) {
-  const sleeves = new T.MeshStandardMaterial({ map: camo, roughness: 0.98, envMapIntensity: 0.62 });
-  // Tight woven fabric on the glove and cuff. The noise is shared across
-  // both arms and independent of the random stream used by the game.
-  const swatch = makeCanvas(256, 128),
-    context = swatch.getContext('2d');
-  const yarn = rng(815),
-    pixels = context.createImageData(256, 128);
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const weave = (i / 4 + Math.floor(i / 1024)) % 4;
-    const tone = (weave < 2 ? 241 : 192) + (yarn() - 0.5) * 28;
-    pixels.data.set([tone, tone, tone, 255], i);
-  }
-  context.putImageData(pixels, 0, 0);
-  const fabric = new T.CanvasTexture(swatch);
-  fabric.colorSpace = T.SRGBColorSpace;
-  fabric.anisotropy = 4;
-  const textile = { map: fabric, bumpMap: fabric, bumpScale: 0.00062, roughness: 0.89 };
-  let support;
-  for (const [i, [hand, elbow, size]] of arms.entries()) {
-    const group = new T.Group();
-    g.add(group);
-    group.position.set(...hand);
-
-    const forearm = new V(...elbow).sub(group.position);
-    const wrist = new T.Group();
-    group.add(wrist);
-    const glove = parts(group),
-      cuff = parts(wrist);
-    const palm = 0x292729,
-      joint = 0x151519,
-      pad = 0x463e35;
-    const tube = new T.CylinderGeometry(0.072, 0.047, 1, 16, 5);
-    tube.translate(0, 0.5, 0);
-    const sleeve = new T.Mesh(tube, sleeves);
-    sleeve.position.y = 0.05;
-    const pointArm = (dir) => {
-      sleeve.scale.y = Math.max(0.05, dir.length() - 0.05);
-      wrist.quaternion.setFromUnitVectors(up, dir.normalize());
-    };
-    pointArm(forearm);
-    wrist.add(sleeve);
-    // The wrist pivots independently of the palm as the hand changes grip.
-    for (const [at, r, depth, color] of [
-      [0.043, 0.047, 0.033, palm],
-      [0.06, 0.05, 0.012, joint],
-      [0.067, 0.05, 0.004, pad],
-      [0.078, 0.052, 0.012, 0x78664b],
-      [0.097, 0.053, 0.006, 0x6b5a45],
-    ]) {
-      cuff.add(new T.CylinderGeometry(r + 0.001, r, depth, 16), color, [0, at, 0]);
-    }
-    cuff.finish(textile);
-    if (i === 1) support = { hand: group, rest: group.position.clone(), pointArm };
-    glove.pill(0, 0, 0, ...size, palm);
-    if (i === 1) {
-      // Left hand curls under the fore-end, thumb along the visible side.
-      glove.pill(-0.025, 0.016, -0.009, 0.016, 0.031, 0.063, pad, -0.23);
-      glove.pill(-0.024, 0.044, -0.011, 0.014, 0.014, 0.055, palm);
-      glove.pill(-0.035, 0.033, -0.009, 0.006, 0.009, 0.039, joint);
-      glove.pill(-0.028, -0.003, -0.002, 0.017, 0.034, 0.056, pad, -0.12);
-      glove.pill(-0.041, -0.003, 0.001, 0.007, 0.023, 0.048, joint, -0.12);
-      for (let j = 0; j < 4; j++) {
-        const z = 0.029 - j * 0.022;
-        glove.pill(0.013, 0.004, z, 0.038, 0.018, 0.013, palm);
-        glove.pill(0.033, 0.025, z, 0.012, 0.026, 0.011, joint, -0.16);
-        const shield = new T.BoxGeometry(0.008, 0.03, 0.017);
-        shield.rotateZ(-0.15);
-        glove.add(shield, 0x383637, [-0.046, -0.003, z]);
-        for (const h of [-1, 0, 1]) {
-          const ridge = new T.BoxGeometry(0.002, 0.004, 0.014);
-          ridge.rotateZ(-0.15);
-          glove.add(ridge, 0x484645, [-0.05 + 0.0012 * h, -0.003 + h * 0.008, z]);
-        }
-      }
-    } else {
-      glove.pill(0.017, -0.006, 0.005, 0.032, 0.043, 0.034, pad, -0.18);
-      for (let j = 0; j < 4; j++) glove.pill(-0.013, 0.043 - j * 0.019, -0.015, 0.026, 0.012, 0.021, palm, 0.12);
-    }
-    glove.finish(textile);
-  }
-
-  return support;
-}
-
 export function gearDetails(helmet, r) {
   const gear = parts(helmet);
   const band = new T.TorusGeometry(0.983 * r, 0.064 * r, 6, 28);
@@ -198,15 +111,12 @@ export function gearDetails(helmet, r) {
 
 const step = (x, a, b) => easeIO(clamp01((x - a) / (b - a)));
 
-const elbow = new V(),
-  inverse = new T.Quaternion();
 export function animateRifle(range, ads, duration) {
-  const { app, gun, magazine, magHome, support } = range;
+  const { app, gun, magazine, magHome, poseHands } = range;
   const t = app.t,
     free = 1 - ads;
   const phase = app.reloading > 0 ? 1 - app.reloading / duration : 0;
   const roll = step(phase, 0, 0.24) - step(phase, 0.72, 1);
-  const reach = step(phase, 0.04, 0.22) - step(phase, 0.67, 0.87);
   const remove = step(phase, 0.22, 0.39) - step(phase, 0.47, 0.67);
   const latch = step(phase, 0.64, 0.68) - step(phase, 0.68, 0.77);
   // Keep iron sights still at full ADS. Barrel lag is visual only.
@@ -220,23 +130,11 @@ export function animateRifle(range, ads, duration) {
   magazine.position.copy(magHome);
   // The GLB quantization transform lives on the parent node.
   const unit = magazine.parent.scale.y;
-  magazine.position.y -= (0.255 * remove) / unit;
-  magazine.position.z -= (0.028 * remove) / unit;
-  const { hand, rest, pointArm } = support;
-  hand.position.copy(rest);
-  hand.position.z += 0.16 * reach - 0.028 * remove;
-  hand.position.x -= 0.026 * reach;
-  hand.position.y -= 0.086 * reach + 0.255 * remove;
-  hand.rotation.x = -1.1 * reach;
-  // The elbow remains low on the support side of the body, even when the
-  // receiver rolls. Transform that point back into the moving hand's frame.
-  elbow
-    .set(-0.046 - 0.13 * reach, -0.495, -0.228)
-    .sub(gun.position)
-    .applyQuaternion(inverse.copy(gun.quaternion).invert())
-    .sub(hand.position)
-    .applyQuaternion(inverse.copy(hand.quaternion).invert());
-  pointArm(elbow);
+  const travelY = -0.255 * remove,
+    travelZ = -0.028 * remove;
+  magazine.position.y += travelY / unit;
+  magazine.position.z += travelZ / unit;
+  poseHands(phase, travelY, travelZ, 1 - step(t - app.lastShot, 0.02, 0.097));
 }
 
 // A silhouette model for the targets. At 4–11 m the full 30k-triangle

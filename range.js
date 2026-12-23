@@ -32,7 +32,6 @@ import {
 import { buildCourt, placeProps, applyLighting, updateCourt } from './courtyard.js';
 import {
   finishRifle,
-  addHands,
   animateRifle,
   gearDetails,
   trainingRifle,
@@ -41,6 +40,7 @@ import {
   fieldKit,
   dyeUniform,
 } from './armory.js';
+import { buildHands } from './hands.js';
 import { camoSkinCanvas } from './skins.js';
 export { Vector3 } from './vendor/engine.js';
 export const EYE = new THREE.Vector3(0, 1.6, 0); // 眼睛 = 射线起点 = 屏幕中心
@@ -225,19 +225,6 @@ const GUN = {
   hip: [0.161, -0.191, -0.415], // 腰射位置（右下）
   ads: [0.0133, -0.067, -0.55], // 开镜位置（正中）
   muzzle: [-0.013, -0.033, -0.475], // 枪口
-  arms: [
-    // 两只手：[手的位置, 肘的位置, 拳头的缩放]
-    [
-      [0.004, -0.11, 0.17],
-      [0.16, -0.3, 0.36],
-      [0.038, 0.05, 0.045],
-    ],
-    [
-      [-0.022, -0.053, -0.2],
-      [-0.2, -0.27, 0.02],
-      [0.04, 0.042, 0.055],
-    ],
-  ],
 };
 
 /**
@@ -955,7 +942,7 @@ export class Range {
     });
     g.add(ak);
 
-    this.support = addHands(g, camoTexture(), GUN.arms);
+    this.poseHands = buildHands(g, camoTexture());
     this.magHome = this.magazine.position.clone();
 
     this.muzzle = new THREE.Object3D();
