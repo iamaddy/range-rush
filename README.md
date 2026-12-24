@@ -44,6 +44,8 @@ python3 -m http.server 8000 --directory dist
 
 部署 `dist/` 内的文件即可，必须保留相对目录和许可证。也可从仓库根目录直接托管源码。服务端为 JS、CSS、JSON、HTML 开启 Brotli 或 gzip。带哈希的文件可长期缓存，`index.html`、未带哈希的脚本与语言表应重新验证。
 
+横屏和竖屏菜单使用独立构图。浏览器按当前比例和解码能力挑选一张 AVIF 或 WebP。主站的图标、21 种语言的实机截图和分享卡片由 `npm run build:makegame` 单独打包，详见 [MAKEGAME 发布说明](makegame/README.md)。
+
 | 参数 | 用途 |
 | --- | --- |
 | `?lang=en` | 强制语言。缺省依次尝试浏览器语言和英语，中文用 `zh` |
@@ -117,5 +119,5 @@ Range Rush is a static, first-person target game in a sandstone courtyard. Play 
 ### 素材与许可证 · Credits and licenses
 
 - Code is [MIT](LICENSE). Models and source textures are CC0. The soldier is **Low Poly Modern Soldier** by erik90mx. The soldier and AK-47 are from [OpenGameArt](https://opengameart.org/). Crates, barrel, jerrycan, wall and floor textures and HDR source are from [Poly Haven](https://polyhaven.com/).
-- The original music and recordings in `assets/sfx/` were generated with ElevenLabs. The mixer adds synthesized event cues. The illustrated menu cover was generated with OpenAI image generation. The gameplay screenshot is captured from the running game.
+- The original music and recordings in `assets/sfx/` were generated with ElevenLabs. The mixer adds synthesized event cues. The icon, menu art and social card were generated with OpenAI image generation. Gameplay screenshots were captured in the running game.
 - Three.js r160 and meshoptimizer are distributed under their [Three.js](vendor/three-LICENSE.txt) and [meshoptimizer](vendor/meshoptimizer-LICENSE.txt) MIT licenses. [Teko](assets/fonts/teko-LICENSE.txt) and [Barlow Condensed](assets/fonts/barlow-condensed-LICENSE.txt) are distributed under the SIL Open Font License.

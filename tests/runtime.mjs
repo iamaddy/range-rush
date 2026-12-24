@@ -20,6 +20,7 @@ const mime = {
   '.html': 'text/html; charset=utf-8',
   '.mp3': 'audio/mpeg',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
   '.json': 'application/json',
