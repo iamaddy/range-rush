@@ -6,8 +6,13 @@
 <meta name="theme-color" content="#07090f">
 <meta name="description" content="王牌靶场：第一人称射击 Three.js 小游戏。30 个关卡、人质靶、会躲的靶、重甲靶，外加 60 秒挑战模式。">
 <title>王牌靶场 · Range Rush</title>
-<link rel="icon" href="./assets/mark.svg">
-<link rel="preload" href="./assets/range-cover.webp" as="image" fetchpriority="high">
+<meta property="og:title" content="Range Rush">
+<meta property="og:image" content="https://iamaddy.github.io/range-rush/makegame/range-rush-share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Range Rush">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./assets/range-icon.webp" type="image/webp" sizes="96x96">
 <link rel="preload" href="./assets/fonts/teko.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./shell.css">
 <link rel="modulepreload" href="./i18n.js">
@@ -38,6 +43,12 @@
   <symbol id="spread" viewBox="0 0 24 24"><path d="M12 20V4M7 19 3 8m14 11 4-11"/></symbol>
 </svg>
 <div id="stage">
+  <picture class="range-art" aria-hidden="true">
+    <source media="(max-aspect-ratio: 1/1)" type="image/avif" srcset="./assets/range-portrait.avif">
+    <source media="(max-aspect-ratio: 1/1)" type="image/webp" srcset="./assets/range-portrait.webp">
+    <source type="image/avif" srcset="./assets/range-cover.avif">
+    <img src="./assets/range-cover.webp?v=2" width="1440" height="810" fetchpriority="high" alt="">
+  </picture>
   <canvas id="world" aria-hidden="true"></canvas>
   <canvas id="out" tabindex="-1" aria-label="Range Rush"></canvas>
   <div id="toasts" role="status"></div>
@@ -50,7 +61,7 @@
 
   <section id="home" class="screen show">
     <div class="topbar">
-      <div class="brand"><img alt="" width="32" height="32" src="./assets/mark.svg">MAKEGAME</div>
+      <div class="brand"><img alt="" width="32" height="32" src="./assets/range-icon.webp">MAKEGAME</div>
       <span class="sp"></span>
       <span class="coins" id="homeCoins"><span class="coin">¥</span><span class="n">0</span></span>
       <button class="icon-btn" id="dailyBtn" aria-label="Daily reward" data-t-aria="每日奖励"><svg><use href="#gift"/></svg></button>

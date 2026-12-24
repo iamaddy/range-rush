@@ -6,14 +6,27 @@ import { mkdir, copyFile, readFile, writeFile, readdir, unlink } from 'node:fs/p
 import { basename, dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { packed } from '../packed.js';
+import { LANGS } from '../i18n.js';
 
-const dest = 'dist';
+const site = process.argv.includes('--makegame');
+const siteRoot = 'dist-makegame';
+const dest = site ? join(siteRoot, 'game', 'range-rush') : 'dist';
 await mkdir(dest, { recursive: true });
 const hash = (data) => createHash('sha256').update(data).digest('hex').slice(0, 12);
-const copy = async (source, name = source) => {
-  await mkdir(join(dest, dirname(name)), { recursive: true });
-  await copyFile(source, join(dest, name));
+const copy = async (source, name = source, root = dest) => {
+  await mkdir(join(root, dirname(name)), { recursive: true });
+  await copyFile(source, join(root, name));
 };
+// The gallery and gameplay image URLs are shared by all language editions.
+const share = 'static/images/gameplay/range-rush-share.jpg';
+if (site) {
+  await copy('makegame/range-rush.webp', 'static/images/gallery/icons/range-rush.webp', siteRoot);
+  await copy('makegame/range-rush-gameplay.webp', 'static/images/gameplay/range-rush-20261205.webp', siteRoot);
+  await copy('makegame/range-rush-share.jpg', share, siteRoot);
+  for (const lang of LANGS) {
+    await copy('makegame/preview/' + lang + '.webp', 'static/images/gameplay/range-rush/' + lang + '.webp', siteRoot);
+  }
+}
 for (const folder of ['assets/fonts', 'assets/sfx', 'vendor', 'lang']) {
   for (const item of await readdir(folder)) {
     if (/\.(woff2|mp3|js|json|txt)$/.test(item)) await copy(join(folder, item));
@@ -27,7 +40,14 @@ for (const { file, bytes } of Object.values(packed)) {
   }
   await copy(src);
 }
-for (const path of ['assets/range-cover.webp', 'assets/mark.svg', 'LICENSE']) await copy(path);
+for (const path of [
+  'assets/range-cover.avif',
+  'assets/range-cover.webp',
+  'assets/range-portrait.avif',
+  'assets/range-portrait.webp',
+  'assets/range-icon.webp',
+  'LICENSE',
+]) await copy(path);
 
 const js = await build({
   entryPoints: ['game.js'],
@@ -66,14 +86,18 @@ const doc = (await readFile('index.html', 'utf-8'))
     preload + '\n<script type="module" src="./' + basename(entry) + '">',
   );
 if (!doc.includes(basename(entry))) throw new Error('index.html must import game.js');
-await writeFile(join(dest, 'index.html'), doc);
+const card = 'https://iamaddy.github.io/range-rush/makegame/range-rush-share.jpg';
+const html = site ? doc.replace(card, 'https://makegame.store/' + share) : doc;
+await writeFile(join(dest, 'index.html'), html);
 // Prune only old, generated chunks of this build. Leave custom host files alone.
+// esbuild uses forward slashes in metafiles even on Windows.
+const emitted = new Set(outputs.map((file) => basename(file)));
 for (const file of await readdir(dest)) {
   if (
     /^((game|part)-[A-Z0-9]{8}\.js|shell-[a-f0-9]{12}\.css)$/.test(file) &&
-    !outputs.includes(join(dest, file)) &&
+    !emitted.has(file) &&
     file !== stylesheet
   )
     await unlink(join(dest, file));
 }
-console.log('Static site in dist/ (' + outputs.length + ' JS chunks plus shared renderer)');
+console.log(`Static site in ${site ? siteRoot : dest}/ (${outputs.length} JS chunks plus shared renderer)`);

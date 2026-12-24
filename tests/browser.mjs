@@ -43,6 +43,37 @@ const close = async (page) => {
   assert.deepEqual(errors, []);
 };
 
+check('cover', async () => {
+  for (const touch of [false, true]) {
+    const page = await pageFor({ width: touch ? 390 : 1280, height: touch ? 844 : 720, touch, quiet: true });
+    const covers = [];
+    page.on('request', (request) => {
+      const name = basename(new URL(request.url()).pathname);
+      if (/^range-(cover|portrait)\./.test(name)) covers.push(name);
+    });
+    // Check the menu independently of the 3D download.
+    await page.route('**/vendor/engine.js', () => {});
+    await visit(page);
+    const art = page.locator('.range-art img');
+    await art.evaluate((img) => img.decode());
+    const prefix = touch ? 'range-portrait' : 'range-cover';
+    assert.deepEqual(covers, [prefix + '.avif']);
+    const iconWidth = await page.locator('.brand img').evaluate(async (img) => {
+      await img.decode();
+      return img.naturalWidth;
+    });
+    assert.equal(iconWidth, 96);
+    // Simulate a browser without an AVIF decoder.
+    await page.locator('.range-art source[type="image/avif"]').evaluateAll((nodes) => {
+      for (const node of nodes) node.remove();
+    });
+    await page.waitForFunction(() => document.querySelector('.range-art img').currentSrc.includes('.webp'));
+    await art.evaluate((img) => img.decode());
+    assert.deepEqual(covers, [prefix + '.avif', prefix + '.webp']);
+    await close(page);
+  }
+});
+
 check('campaign', async () => {
   const page = await pageFor({ quiet: true });
   await visit(page);
@@ -283,6 +314,7 @@ check('desktop', async () => {
   await page.waitForFunction(
     () => game.state === 'play' && document.pointerLockElement === document.getElementById('out'),
   );
+  assert.ok(await page.locator('.range-art').isHidden());
   // Browser-routed simultaneous buttons, not a synthetic pointer event.
   await page.mouse.move(430, 350);
   await page.mouse.down({ button: 'right' });
@@ -298,6 +330,7 @@ check('desktop', async () => {
   await page.waitForFunction(() => app.ammo === 30 && !app.reloading);
   await page.keyboard.press('p');
   await page.waitForFunction(() => game.state === 'paused' && !document.pointerLockElement);
+  assert.ok(await page.locator('.range-art').isHidden());
   const ms = await page.evaluate(() => game.elapsed);
   const firstFrame = await page.evaluate(() => performance.getEntriesByName('range:first-frame')[0].startTime);
   await page.waitForTimeout(130);
