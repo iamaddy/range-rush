@@ -60,7 +60,8 @@ python3 -m http.server 8000 --directory dist
 | `index.html`、`shell.css` | 可独立显示的菜单、弹窗、触屏操作和载入提示 |
 | `game.js`、`shared.js` | 关卡、计分、出靶、射速、后坐力和主循环。新增关卡可扩展 `STAGE_ROWS`，星级取自 `STAR_TABLE` 或 `autoStars()` |
 | `range.js`、`courtyard.js` | 三章光照、雾、天空、地形、靶场、骨骼动画、射线命中与反馈 |
-| `armory.js`、`skins.js`、`effects.js` | 第一人称枪械、手臂、换弹、装备、烟雾与弹壳 |
+| `armory.js`、`skins.js`、`effects.js` | 第一人称枪械、换弹、装备、烟雾与弹壳 |
+| `hands.js`、`glove-cloth.js` | 第一人称手部模型、握持姿势、腕部与袖口、接触阴影和手套纹理 |
 | `controls.js`、`viewport.js`、`hud.js` | 输入、分辨率与瞄准界面 |
 | `delivery.js`、`scene-assets.js`、`packed.js` | 版本固定、文件校验、同源回退、核心与可选素材分批解码 |
 | `sound.js`、`shell.js` | 事件音效、Web Audio 混音、存档、震动和页面切换 |
@@ -77,6 +78,8 @@ npm run test:browser
 npm run test:layout
 npm run check:cdn
 ```
+
+手部回归测试直接读取打包后的枪模，检查手掌和五指与护木、握把、弹匣的距离，以及换弹过程中的手腕转动和弹匣跟随。更换枪模时，请同步核对 `hands.js` 中以毫米为单位的手型和接触位置。
 
 浏览器测试可通过 `CHROMIUM` 指定现有可执行文件。先构建再设置 `WEB_ROOT=dist`，可验收发布目录。测试覆盖 30 关、挑战模式、连射资源上限、触屏横竖屏、鼠标锁定和降级、声音、加载中取消、CDN 回退以及 WebGL 错误。布局测试覆盖 21 种语言的 5 个菜单和 12 种窗口大小。CDN 检查单独运行，需要 curl 和网络。
 
@@ -104,6 +107,7 @@ Range Rush is a static, first-person target game in a sandstone courtyard. Play 
 
 ### Play and run
 
+- First-person gloves use a shared procedural material. Both hands change pose during the reload. The geometry tests check contact against the shipped weapon mesh.
 - Desktop supports mouse look, left-button fire, right-button sights, R to reload, Esc to pause, P to pause or resume and G for fullscreen. If pointer lock is unavailable, drag or use the arrow keys, hold Shift for precision, fire with Space or F, and toggle sights with A or E.
 - On a touchscreen, drag to aim, tap for one shot or hold Fire. Aim and reload have separate buttons. Aim assist, sensitivity and quality are adjustable.
 - Serve the checkout over HTTP with `python3 -m http.server 8000`. The runtime is checked in. Use `npm ci` and `npm run build` to publish only the contents of `dist/` under any static URL prefix.
